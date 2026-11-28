@@ -85,4 +85,15 @@ public final class JamDtos {
             UUID trackId,
             List<UUID> orderedTrackIds
     ) {}
+
+    public record JamPingMessage(
+            String pingId,
+            long clientSendMs
+    ) {}
+
+    public record JamPongMessage(
+            String pingId,
+            long clientSendMs,
+            long serverTimeMs
+    ) {}
 }

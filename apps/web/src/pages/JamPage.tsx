@@ -6,6 +6,7 @@ import { LicenseBadge } from '@music/ui';
 import { ApiClientError, useAuthStore } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
 import { apiClient } from '../api';
+import { JamDebugPanel } from '../components/JamDebugPanel';
 
 export function JamPage() {
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ export function JamPage() {
 
   const jamState = useJamStore((s) => s.jamState);
   const connectionStatus = useJamStore((s) => s.connectionStatus);
+  const syncQuality = useJamStore((s) => s.syncQuality);
   const participantId = useJamStore((s) => s.participantId);
   const guestToken = useJamStore((s) => s.guestToken);
   const lastNotice = useJamStore((s) => s.lastNotice);
@@ -71,7 +73,7 @@ export function JamPage() {
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <span className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
-              Jam Session · {connectionStatus}
+              Jam Session · {connectionStatus} · Sync: {syncQuality}
             </span>
             <h1 className="mt-1 text-3xl font-bold tracking-wider">{jamState.code}</h1>
             {lastNotice && <p className="mt-1 text-xs text-slate-500">{lastNotice}</p>}
@@ -273,6 +275,8 @@ export function JamPage() {
             </ul>
           </section>
         </div>
+
+        {import.meta.env.DEV && <JamDebugPanel />}
       </div>
     );
   }

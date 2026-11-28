@@ -2,10 +2,24 @@ import { Client, type IMessage } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { create } from 'zustand';
 import type { JamEventMessage, JamSessionResponse, JamState } from '@music/utils';
+import { audioController } from './audioController';
+import {
+  computeClockOffsetFromSamples,
+  computeReconnectDelayMs,
+  evaluateDrift,
+  type ClockSample,
+  type SyncQuality,
+} from './jamSync';
 import { usePlayerStore } from './playerStore';
 import type { JamBridge } from './types';
 
 export type JamConnectionStatus = 'disconnected' | 'connecting' | 'connected';
+
+interface PongMessage {
+  pingId: string;
+  clientSendMs: number;
+  serverTimeMs: number;
+}
 
 export interface JamStoreState {
   jamState: JamState | null;
@@ -16,47 +30,180 @@ export interface JamStoreState {
   lastNotice: string | null;
   client: Client | null;
 
+  clockOffsetMs: number;
+  rttSamples: ClockSample[];
+  syncQuality: SyncQuality;
+  lastDriftMs: number;
+  playbackRate: number;
+  expectedPosMs: number;
+
   connectSession: (session: JamSessionResponse, authToken: string, wsUrl?: string) => void;
   publish: (destination: string, body?: unknown) => void;
   setTrack: (trackId: string) => void;
   addToQueue: (trackId: string) => void;
   removeFromQueue: (trackId: string) => void;
   reorderQueue: (orderedTrackIds: string[]) => void;
+  resyncFromSnapshot: () => void;
   disconnect: () => void;
   setLastNotice: (msg: string | null) => void;
 }
 
-function applyJamStateToPlayer(state: JamState): void {
-  const player = usePlayerStore.getState();
-  const trackIndex = state.currentTrack
-    ? state.queue.findIndex((t) => t.id === state.currentTrack?.id)
-    : -1;
-  const elapsedMs = state.status === 'PLAYING' ? Math.max(0, Date.now() - state.serverTimeMs) : 0;
-  const targetSec = (state.positionMs + elapsedMs) / 1000;
-  const trackChanged = player.currentTrack?.id !== state.currentTrack?.id;
-  const targetStatus = state.currentTrack
-    ? state.status === 'PLAYING'
-      ? 'playing'
-      : 'paused'
-    : 'idle';
-
-  player.applyExternalState({
-    queue: state.queue,
-    currentIndex: trackIndex,
-    track: state.currentTrack,
-    status: targetStatus,
-    positionSec: targetSec,
-  });
-
-  if (!trackChanged && state.currentTrack && Math.abs(player.positionSec - targetSec) > 0.5) {
-    usePlayerStore.setState((s) => ({
-      seekRequestSec: targetSec,
-      seekVersion: s.seekVersion + 1,
-    }));
-  }
-}
-
 export const useJamStore = create<JamStoreState>((set, get) => {
+  let scheduledStartTimer: ReturnType<typeof setTimeout> | null = null;
+  let driftTimer: ReturnType<typeof setInterval> | null = null;
+  let pingRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let visibilityHandler: (() => void) | null = null;
+  let lastSeekAtMs = 0;
+  let reconnectAttempt = 0;
+
+  const clearTimers = () => {
+    if (scheduledStartTimer) {
+      clearTimeout(scheduledStartTimer);
+      scheduledStartTimer = null;
+    }
+    if (driftTimer) {
+      clearInterval(driftTimer);
+      driftTimer = null;
+    }
+    if (pingRefreshTimer) {
+      clearInterval(pingRefreshTimer);
+      pingRefreshTimer = null;
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', visibilityHandler);
+      visibilityHandler = null;
+    }
+  };
+
+  const computeExpectedPosMs = (state: JamState, clockOffsetMs: number): number => {
+    if (state.status !== 'PLAYING') {
+      return state.positionMs;
+    }
+    const serverNowMs = Date.now() + clockOffsetMs;
+    return Math.max(0, state.positionMs + (serverNowMs - state.serverTimeMs));
+  };
+
+  const applyJamStateToPlayer = (state: JamState) => {
+    if (scheduledStartTimer) {
+      clearTimeout(scheduledStartTimer);
+      scheduledStartTimer = null;
+    }
+
+    const { clockOffsetMs } = get();
+    const player = usePlayerStore.getState();
+    const trackIndex = state.currentTrack
+      ? state.queue.findIndex((t) => t.id === state.currentTrack?.id)
+      : -1;
+    const trackChanged = player.currentTrack?.id !== state.currentTrack?.id;
+    const serverNowMs = Date.now() + clockOffsetMs;
+    const delayUntilStartMs = state.status === 'PLAYING' ? state.serverTimeMs - serverNowMs : 0;
+
+    if (state.status === 'PLAYING' && delayUntilStartMs > 25 && state.currentTrack) {
+      // Scheduled start: preload/position track in paused state and start at exact scheduled moment
+      const startSec = state.positionMs / 1000;
+      player.applyExternalState({
+        queue: state.queue,
+        currentIndex: trackIndex,
+        track: state.currentTrack,
+        status: 'paused',
+        positionSec: startSec,
+      });
+      set({ expectedPosMs: state.positionMs });
+      scheduledStartTimer = setTimeout(() => {
+        scheduledStartTimer = null;
+        if (get().jamState?.version === state.version && get().jamState?.status === 'PLAYING') {
+          usePlayerStore.getState().applyExternalState({ status: 'playing', positionSec: startSec });
+          audioController.setPlaybackRate(1.0);
+        }
+      }, delayUntilStartMs);
+      return;
+    }
+
+    const expectedMs = computeExpectedPosMs(state, clockOffsetMs);
+    const targetSec = expectedMs / 1000;
+    const targetStatus = state.currentTrack
+      ? state.status === 'PLAYING'
+        ? 'playing'
+        : 'paused'
+      : 'idle';
+
+    set({ expectedPosMs: expectedMs });
+    player.applyExternalState({
+      queue: state.queue,
+      currentIndex: trackIndex,
+      track: state.currentTrack,
+      status: targetStatus,
+      positionSec: targetSec,
+    });
+
+    if (!trackChanged && state.currentTrack && Math.abs(player.positionSec - targetSec) > 0.3) {
+      audioController.seekAndMeasure(targetSec);
+      lastSeekAtMs = Date.now();
+    }
+    audioController.setPlaybackRate(1.0);
+    set({ playbackRate: 1.0 });
+  };
+
+  const runClockSyncBurst = (code: string) => {
+    for (let i = 0; i < 5; i++) {
+      setTimeout(() => {
+        const { client, connectionStatus } = get();
+        if (!client || connectionStatus !== 'connected') return;
+        client.publish({
+          destination: `/app/jam.${code}.ping`,
+          body: JSON.stringify({
+            pingId: `${Date.now()}-${i}`,
+            clientSendMs: Date.now(),
+          }),
+        });
+      }, i * 150);
+    }
+  };
+
+  const startDriftLoop = () => {
+    if (driftTimer) clearInterval(driftTimer);
+    driftTimer = setInterval(() => {
+      const { jamState, clockOffsetMs } = get();
+      if (!jamState || jamState.status !== 'PLAYING' || !jamState.currentTrack) {
+        return;
+      }
+      const serverNowMs = Date.now() + clockOffsetMs;
+      if (serverNowMs < jamState.serverTimeMs) {
+        return; // Still waiting for scheduled start
+      }
+
+      const expectedMs = computeExpectedPosMs(jamState, clockOffsetMs);
+      const actualMs = usePlayerStore.getState().positionSec * 1000;
+      const decision = evaluateDrift({
+        expectedPosMs: expectedMs,
+        actualPosMs: actualMs,
+        nowMs: Date.now(),
+        lastSeekAtMs,
+        seekCooldownMs: 5000,
+        avgSeekLatencyMs: audioController.getAvgSeekLatencyMs(),
+      });
+
+      set({
+        expectedPosMs: expectedMs,
+        lastDriftMs: decision.driftMs,
+        playbackRate: decision.playbackRate,
+      });
+
+      if (decision.action === 'seek' && decision.targetSeekSec !== undefined) {
+        lastSeekAtMs = Date.now();
+        audioController.setPlaybackRate(1.0);
+        audioController.seekAndMeasure(decision.targetSeekSec);
+      } else {
+        audioController.setPlaybackRate(decision.playbackRate);
+      }
+    }, 2500);
+  };
+
   const buildBridge = (): JamBridge => ({
     onPlay: () => {
       const { jamState, publish } = get();
@@ -107,11 +254,20 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     lastNotice: null,
     client: null,
 
+    clockOffsetMs: 0,
+    rttSamples: [],
+    syncQuality: 'poor',
+    lastDriftMs: 0,
+    playbackRate: 1.0,
+    expectedPosMs: 0,
+
     connectSession: (session, authToken, wsUrl = '/ws') => {
+      clearTimers();
       const existing = get().client;
       if (existing) {
         void existing.deactivate();
       }
+      reconnectAttempt = 0;
 
       set({
         jamState: session.state,
@@ -120,6 +276,9 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         displayName: session.displayName,
         guestToken: session.guestToken,
         lastNotice: null,
+        rttSamples: [],
+        clockOffsetMs: 0,
+        syncQuality: 'poor',
       });
 
       usePlayerStore.getState().setMode('jam', buildBridge());
@@ -130,19 +289,41 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         connectHeaders: {
           Authorization: `Bearer ${authToken}`,
         },
-        reconnectDelay: 3000,
+        reconnectDelay: 0, // Managed manually with exponential backoff + jitter
         onConnect: () => {
+          reconnectAttempt = 0;
           set({ connectionStatus: 'connected' });
+
+          stompClient.subscribe('/user/queue/pong', (frame: IMessage) => {
+            try {
+              const pong = JSON.parse(frame.body) as PongMessage;
+              const clientRecvMs = Date.now();
+              const rttMs = Math.max(0, clientRecvMs - pong.clientSendMs);
+              const offsetMs = pong.serverTimeMs - (pong.clientSendMs + rttMs / 2);
+
+              const nextSamples = [...get().rttSamples.slice(-9), { rttMs, offsetMs }];
+              const computed = computeClockOffsetFromSamples(nextSamples);
+              set({
+                rttSamples: nextSamples,
+                clockOffsetMs: computed.offsetMs,
+                syncQuality: computed.quality,
+              });
+            } catch {
+              // Ignore malformed pong
+            }
+          });
+
           stompClient.subscribe(`/topic/jam/${session.code}`, (frame: IMessage) => {
             try {
               const event = JSON.parse(frame.body) as JamEventMessage;
               if (event.state) {
                 set({ jamState: event.state });
                 if (event.type === 'jam.end') {
+                  clearTimers();
                   usePlayerStore.getState().setMode('solo', null);
-                  set({ lastNotice: event.message ?? 'Jam ended' });
+                  audioController.setPlaybackRate(1.0);
+                  set({ lastNotice: event.message ?? 'Jam ended', connectionStatus: 'disconnected', client: null });
                   void stompClient.deactivate();
-                  set({ connectionStatus: 'disconnected', client: null });
                 } else {
                   applyJamStateToPlayer(event.state);
                 }
@@ -154,10 +335,15 @@ export const useJamStore = create<JamStoreState>((set, get) => {
               // Ignore malformed STOMP frames
             }
           });
+
           stompClient.publish({
             destination: `/app/jam.${session.code}.join`,
             body: '{}',
           });
+
+          runClockSyncBurst(session.code);
+          startDriftLoop();
+          pingRefreshTimer = setInterval(() => runClockSyncBurst(session.code), 45_000);
         },
         onStompError: (frame) => {
           set({
@@ -166,14 +352,42 @@ export const useJamStore = create<JamStoreState>((set, get) => {
           });
         },
         onWebSocketClose: () => {
-          if (get().client === stompClient) {
-            set({ connectionStatus: 'disconnected' });
-          }
+          if (get().client !== stompClient) return;
+          set({ connectionStatus: 'disconnected' });
+          const delay = computeReconnectDelayMs(reconnectAttempt++);
+          reconnectTimer = setTimeout(() => {
+            if (get().client === stompClient && !stompClient.active) {
+              stompClient.activate();
+            }
+          }, delay);
         },
       });
 
+      if (typeof document !== 'undefined') {
+        visibilityHandler = () => {
+          if (document.visibilityState === 'visible') {
+            get().resyncFromSnapshot();
+          }
+        };
+        document.addEventListener('visibilitychange', visibilityHandler);
+      }
+
       stompClient.activate();
       set({ client: stompClient });
+    },
+
+    resyncFromSnapshot: () => {
+      const { jamState, client, connectionStatus } = get();
+      if (!jamState) return;
+      if (client && connectionStatus === 'connected') {
+        client.publish({
+          destination: `/app/jam.${jamState.code}.join`,
+          body: '{}',
+        });
+        runClockSyncBurst(jamState.code);
+      } else {
+        applyJamStateToPlayer(jamState);
+      }
     },
 
     publish: (destination, body = {}) => {
@@ -213,6 +427,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     },
 
     disconnect: () => {
+      clearTimers();
       const { client, jamState } = get();
       if (client && jamState) {
         try {
@@ -227,6 +442,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         }
         void client.deactivate();
       }
+      audioController.setPlaybackRate(1.0);
       usePlayerStore.getState().setMode('solo', null);
       set({
         jamState: null,
@@ -235,6 +451,12 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         displayName: null,
         guestToken: null,
         client: null,
+        clockOffsetMs: 0,
+        rttSamples: [],
+        syncQuality: 'poor',
+        lastDriftMs: 0,
+        playbackRate: 1.0,
+        expectedPosMs: 0,
       });
     },
 

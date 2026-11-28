@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -142,5 +143,14 @@ public class JamController {
         if (cmd != null && cmd.orderedTrackIds() != null) {
             jamService.reorderQueue(code, principal, cmd.baseVersion(), cmd.orderedTrackIds());
         }
+    }
+
+    @MessageMapping("/jam.{code}.ping")
+    @SendToUser("/queue/pong")
+    public JamPongMessage stompPing(@DestinationVariable String code, JamPrincipal principal, JamPingMessage ping) {
+        jamService.getSnapshotForPrincipal(code, principal);
+        long clientSendMs = ping != null ? ping.clientSendMs() : 0L;
+        String pingId = ping != null ? ping.pingId() : "";
+        return new JamPongMessage(pingId, clientSendMs, System.currentTimeMillis());
     }
 }

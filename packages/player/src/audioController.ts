@@ -12,6 +12,8 @@ export class AudioController {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private started = false;
+  private avgSeekLatencyMs = 150;
+  private pendingSeekStartedAt: number | null = null;
 
   start(): void {
     if (this.started || typeof window === 'undefined') return;
@@ -66,6 +68,22 @@ export class AudioController {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.started = false;
+  }
+
+  setPlaybackRate(rate: number): void {
+    if (!this.activeHowl) return;
+    const clamped = Math.min(1.05, Math.max(0.95, rate));
+    this.activeHowl.rate(clamped);
+  }
+
+  getAvgSeekLatencyMs(): number {
+    return this.avgSeekLatencyMs;
+  }
+
+  seekAndMeasure(targetSec: number): void {
+    if (!this.activeHowl) return;
+    this.pendingSeekStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.activeHowl.seek(Math.max(0, targetSec));
   }
 
   private loadTrack(track: TrackSummary, autoPlay: boolean, initialSeekSec: number): void {
@@ -140,6 +158,14 @@ export class AudioController {
       if (this.activeTrackId !== track.id) return;
       this.stopTicker();
       usePlayerStore.getState().next(true);
+    });
+
+    howl.on('seek', () => {
+      if (this.activeTrackId !== track.id || this.pendingSeekStartedAt === null) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const measured = Math.min(1500, Math.max(10, now - this.pendingSeekStartedAt));
+      this.avgSeekLatencyMs = Math.round(this.avgSeekLatencyMs * 0.6 + measured * 0.4);
+      this.pendingSeekStartedAt = null;
     });
 
     const handleFailure = () => {

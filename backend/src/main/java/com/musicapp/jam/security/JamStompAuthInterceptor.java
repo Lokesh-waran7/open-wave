@@ -65,6 +65,9 @@ public class JamStompAuthInterceptor implements ChannelInterceptor {
                 throw new MessageDeliveryException("Unauthenticated STOMP SUBSCRIBE");
             }
             String destination = accessor.getDestination();
+            if ("/user/queue/pong".equals(destination)) {
+                return message;
+            }
             if (destination == null || !destination.startsWith(JAM_TOPIC_PREFIX)) {
                 throw new MessageDeliveryException("Subscription destination not allowed: " + destination);
             }

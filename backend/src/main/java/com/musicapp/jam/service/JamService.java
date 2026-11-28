@@ -29,6 +29,7 @@ public class JamService {
 
     public static final int MAX_PARTICIPANTS = 20;
     public static final int MAX_QUEUE_SIZE = 200;
+    private static final long SCHEDULED_START_LEAD_MS = 400L;
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final int CODE_LENGTH = 6;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -257,7 +258,7 @@ public class JamService {
             long pos = positionMs != null ? Math.max(0, positionMs) : room.currentComputedPositionMs();
             room.status = JamPlaybackStatus.PLAYING;
             room.positionMs = pos;
-            room.serverTimeMs = System.currentTimeMillis();
+            room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
         }, "jam.state", null);
     }
 
@@ -292,7 +293,7 @@ public class JamService {
             }
             room.status = JamPlaybackStatus.PLAYING;
             room.positionMs = 0;
-            room.serverTimeMs = System.currentTimeMillis();
+            room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
         }, "jam.state", null);
     }
 
@@ -306,12 +307,13 @@ public class JamService {
             if (nextIdx >= room.queue.size()) {
                 room.status = JamPlaybackStatus.PAUSED;
                 room.positionMs = 0;
+                room.serverTimeMs = System.currentTimeMillis();
             } else {
                 room.currentTrack = room.queue.get(nextIdx);
                 room.status = JamPlaybackStatus.PLAYING;
                 room.positionMs = 0;
+                room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
             }
-            room.serverTimeMs = System.currentTimeMillis();
         }, "jam.state", null);
     }
 
@@ -320,7 +322,7 @@ public class JamService {
             if (room.queue.isEmpty()) return;
             if (room.currentComputedPositionMs() > 3000) {
                 room.positionMs = 0;
-                room.serverTimeMs = System.currentTimeMillis();
+                room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
                 return;
             }
             int idx = room.currentTrack == null
@@ -330,7 +332,7 @@ public class JamService {
             room.currentTrack = room.queue.get(prevIdx);
             room.status = JamPlaybackStatus.PLAYING;
             room.positionMs = 0;
-            room.serverTimeMs = System.currentTimeMillis();
+            room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
         }, "jam.state", null);
     }
 
@@ -552,7 +554,7 @@ public class JamService {
             if (status != JamPlaybackStatus.PLAYING) {
                 return positionMs;
             }
-            return positionMs + Math.max(0, System.currentTimeMillis() - serverTimeMs);
+            return Math.max(0, positionMs + (System.currentTimeMillis() - serverTimeMs));
         }
 
         JamStateDto toStateDto() {
