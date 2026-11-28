@@ -5,6 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { workboxConfig } from './src/pwaConfig';
 
 export default defineConfig({
+  define: {
+    global: 'globalThis',
+  },
   plugins: [
     react(),
     tailwindcss(),
