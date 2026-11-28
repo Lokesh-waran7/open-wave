@@ -21,6 +21,7 @@
         <java.version>17</java.version>
         <springdoc.version>2.7.0</springdoc.version>
         <bucket4j.version>8.7.0</bucket4j.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
