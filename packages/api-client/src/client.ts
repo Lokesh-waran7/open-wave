@@ -315,10 +315,10 @@ export class MusicApiClient {
     });
   }
 
-  async leaveJam(code: string, participantId?: string): Promise<void> {
-    const query = participantId ? `?participantId=${encodeURIComponent(participantId)}` : '';
-    return this.request<void>(`/jams/${encodeURIComponent(code)}/leave${query}`, {
+  async leaveJam(code: string, guestToken?: string): Promise<void> {
+    return this.request<void>(`/jams/${encodeURIComponent(code)}/leave`, {
       method: 'POST',
+      headers: guestToken ? { Authorization: `Bearer ${guestToken}` } : undefined,
     });
   }
 

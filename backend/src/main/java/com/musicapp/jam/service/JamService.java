@@ -28,6 +28,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class JamService {
 
     public static final int MAX_PARTICIPANTS = 20;
+    public static final int MAX_QUEUE_SIZE = 200;
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final int CODE_LENGTH = 6;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -84,6 +85,9 @@ public class JamService {
         }
 
         JamRoom room = new JamRoom(entity.getId(), code, identity.participantId());
+        if (initialQueue.size() > MAX_QUEUE_SIZE) {
+            initialQueue = initialQueue.subList(0, MAX_QUEUE_SIZE);
+        }
         room.queue.addAll(initialQueue);
         room.currentTrack = initialTrack;
         room.participants.put(
@@ -181,6 +185,23 @@ public class JamService {
     }
 
     @Transactional
+    public void leaveWithGuestToken(String rawCode, String rawToken) {
+        try {
+            var claims = jwtService.parseAnyTokenClaims(rawToken);
+            if (!"jam_guest".equals(claims.get("typ", String.class))) {
+                throw new UnauthorizedException("Invalid guest token");
+            }
+            String code = normalizeCode(rawCode);
+            if (!code.equals(claims.get("jamCode", String.class))) {
+                throw new UnauthorizedException("Guest token is not valid for Jam " + code);
+            }
+            leaveJam(code, claims.getSubject());
+        } catch (io.jsonwebtoken.JwtException ex) {
+            throw new UnauthorizedException("Invalid or expired guest token");
+        }
+    }
+
+    @Transactional
     public void leaveJam(String rawCode, String participantId) {
         String code = normalizeCode(rawCode);
         JamRoom room = rooms.get(code);
@@ -198,6 +219,22 @@ public class JamService {
                 JamStateDto state = room.toStateDto();
                 broadcast(code, new JamEventMessage("jam.participants", state, state.participants(), removed.displayName() + " left"));
             }
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public boolean isParticipant(String rawCode, JamPrincipal principal) {
+        if (principal == null) return false;
+        String code = normalizeCode(rawCode);
+        if (principal.isGuest() && !code.equals(principal.scopedJamCode())) {
+            return false;
+        }
+        JamRoom room = rooms.get(code);
+        if (room == null || room.ended) return false;
+        room.lock.lock();
+        try {
+            return room.participants.containsKey(principal.participantId());
         } finally {
             room.lock.unlock();
         }
@@ -235,7 +272,11 @@ public class JamService {
 
     public JamStateDto seek(String rawCode, JamPrincipal principal, long baseVersion, long positionMs) {
         return mutatePlayback(rawCode, principal, baseVersion, room -> {
-            room.positionMs = Math.max(0, positionMs);
+            long clamped = Math.max(0, positionMs);
+            if (room.currentTrack != null && room.currentTrack.durationSec() > 0) {
+                clamped = Math.min(clamped, room.currentTrack.durationSec() * 1000L);
+            }
+            room.positionMs = clamped;
             room.serverTimeMs = System.currentTimeMillis();
         }, "jam.state", null);
     }
@@ -299,6 +340,9 @@ public class JamService {
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
         return mutatePlayback(rawCode, principal, baseVersion, room -> {
             if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
+                if (room.queue.size() >= MAX_QUEUE_SIZE) {
+                    throw new IllegalArgumentException("Jam queue is full (max " + MAX_QUEUE_SIZE + " tracks)");
+                }
                 room.queue.add(track);
             }
             if (room.currentTrack == null) {

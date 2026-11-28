@@ -17,6 +17,7 @@ export function JamPage() {
   const jamState = useJamStore((s) => s.jamState);
   const connectionStatus = useJamStore((s) => s.connectionStatus);
   const participantId = useJamStore((s) => s.participantId);
+  const guestToken = useJamStore((s) => s.guestToken);
   const lastNotice = useJamStore((s) => s.lastNotice);
   const connectSession = useJamStore((s) => s.connectSession);
   const disconnect = useJamStore((s) => s.disconnect);
@@ -52,9 +53,9 @@ export function JamPage() {
   const handleLeave = async () => {
     if (!jamState) return;
     const code = jamState.code;
-    const pid = participantId ?? undefined;
+    const token = guestToken ?? undefined;
     disconnect();
-    await apiClient.leaveJam(code, pid).catch(() => undefined);
+    await apiClient.leaveJam(code, token).catch(() => undefined);
   };
 
   const handleCopy = async (text: string) => {

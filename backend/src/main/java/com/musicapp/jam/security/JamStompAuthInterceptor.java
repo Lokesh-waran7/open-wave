@@ -2,10 +2,12 @@ package com.musicapp.jam.security;
 
 import com.musicapp.auth.repository.UserRepository;
 import com.musicapp.auth.service.JwtService;
+import com.musicapp.jam.service.JamService;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -26,14 +28,22 @@ import java.util.concurrent.ConcurrentHashMap;
 public class JamStompAuthInterceptor implements ChannelInterceptor {
 
     private static final int EVENTS_PER_SECOND = 5;
+    private static final String JAM_TOPIC_PREFIX = "/topic/jam/";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
+    private final JamService jamService;
     private final Map<String, Bucket> sessionBuckets = new ConcurrentHashMap<>();
+    private final Map<String, SessionSubscription> sessionSubscriptions = new ConcurrentHashMap<>();
 
-    public JamStompAuthInterceptor(JwtService jwtService, UserRepository userRepository) {
+    public JamStompAuthInterceptor(
+            JwtService jwtService,
+            UserRepository userRepository,
+            @Lazy JamService jamService
+    ) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
+        this.jamService = jamService;
     }
 
     @Override
@@ -50,6 +60,22 @@ public class JamStompAuthInterceptor implements ChannelInterceptor {
             String token = authHeader.substring(7).trim();
             JamPrincipal principal = authenticateToken(token);
             accessor.setUser(principal);
+        } else if (StompCommand.SUBSCRIBE.equals(command)) {
+            if (!(accessor.getUser() instanceof JamPrincipal principal)) {
+                throw new MessageDeliveryException("Unauthenticated STOMP SUBSCRIBE");
+            }
+            String destination = accessor.getDestination();
+            if (destination == null || !destination.startsWith(JAM_TOPIC_PREFIX)) {
+                throw new MessageDeliveryException("Subscription destination not allowed: " + destination);
+            }
+            String code = JamService.normalizeCode(destination.substring(JAM_TOPIC_PREFIX.length()));
+            if (code.isEmpty() || code.contains("/") || !jamService.isParticipant(code, principal)) {
+                throw new MessageDeliveryException("Not a participant of Jam " + code);
+            }
+            String sessionId = accessor.getSessionId();
+            if (sessionId != null) {
+                sessionSubscriptions.put(sessionId, new SessionSubscription(code, principal.participantId()));
+            }
         } else if (StompCommand.SEND.equals(command)) {
             if (!(accessor.getUser() instanceof JamPrincipal)) {
                 throw new MessageDeliveryException("Unauthenticated STOMP session");
@@ -67,7 +93,12 @@ public class JamStompAuthInterceptor implements ChannelInterceptor {
 
     @EventListener
     public void onDisconnect(SessionDisconnectEvent event) {
-        sessionBuckets.remove(event.getSessionId());
+        String sessionId = event.getSessionId();
+        sessionBuckets.remove(sessionId);
+        SessionSubscription sub = sessionSubscriptions.remove(sessionId);
+        if (sub != null) {
+            jamService.leaveJam(sub.code(), sub.participantId());
+        }
     }
 
     private JamPrincipal authenticateToken(String token) {
@@ -101,4 +132,6 @@ public class JamStompAuthInterceptor implements ChannelInterceptor {
                 .build();
         return Bucket.builder().addLimit(limit).build();
     }
+
+    private record SessionSubscription(String code, String participantId) {}
 }

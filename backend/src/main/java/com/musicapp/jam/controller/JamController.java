@@ -59,11 +59,15 @@ public class JamController {
     public void leave(
             @PathVariable String code,
             @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestParam(required = false) String participantId
+            @RequestHeader(value = "Authorization", required = false) String authHeader
     ) {
-        String id = user != null ? user.id().toString() : participantId;
-        if (id != null && !id.isBlank()) {
-            jamService.leaveJam(code, id);
+        if (user != null) {
+            jamService.leaveJam(code, user.id().toString());
+            return;
+        }
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7).trim();
+            jamService.leaveWithGuestToken(code, token);
         }
     }
 
