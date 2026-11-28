@@ -146,7 +146,7 @@ public class LibraryService {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
         Page<PlayHistoryItemDto> history = playHistoryRepository
-                .findByUserIdOrderByPlayedAtDesc(userId, PageRequest.of(safePage, safeSize))
+                .findByUserIdAndTrackStatusOrderByPlayedAtDesc(userId, TrackStatus.ACTIVE, PageRequest.of(safePage, safeSize))
                 .map(ph -> new PlayHistoryItemDto(ph.getId(), TrackDto.from(ph.getTrack()), ph.getPlayedAt(), ph.getDevice()));
         return PagedResponse.from(history);
     }

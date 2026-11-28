@@ -59,6 +59,10 @@ describe('Phase 2 UI components', () => {
 
     const licenseLink = screen.getByRole('link', { name: /CC BY-SA/i });
     expect(licenseLink).toHaveAttribute('href', sampleTrack.licenseUrl);
+    expect(screen.getByRole('link', { name: /Report Solar Drift/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/takedown?trackId='),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /Play Solar Drift/i }));
     expect(onPlay).toHaveBeenCalledWith(sampleTrack);

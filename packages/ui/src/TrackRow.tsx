@@ -1,4 +1,4 @@
-import { FolderPlus, Heart, ListPlus, Music, Pause, Play } from 'lucide-react';
+import { Flag, FolderPlus, Heart, ListPlus, Music, Pause, Play } from 'lucide-react';
 import { formatDuration, type TrackSummary } from '@music/utils';
 import { LicenseBadge } from './LicenseBadge';
 
@@ -11,6 +11,7 @@ export interface TrackRowProps {
   onAddToQueue?: (track: TrackSummary) => void;
   onToggleLike?: (track: TrackSummary) => void;
   onAddToPlaylist?: (track: TrackSummary) => void;
+  onReport?: (track: TrackSummary) => void;
   onSelectArtist?: (artistId: string) => void;
   onSelectTrack?: (trackId: string) => void;
 }
@@ -24,6 +25,7 @@ export function TrackRow({
   onAddToQueue,
   onToggleLike,
   onAddToPlaylist,
+  onReport,
   onSelectArtist,
   onSelectTrack,
 }: TrackRowProps) {
@@ -131,6 +133,27 @@ export function TrackRow({
           >
             <ListPlus className="h-4 w-4" />
           </button>
+        )}
+        {onReport ? (
+          <button
+            type="button"
+            onClick={() => onReport(track)}
+            aria-label={`Report ${track.title}`}
+            title="Report copyright or license issue"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400"
+          >
+            <Flag className="h-4 w-4" />
+          </button>
+        ) : (
+          <a
+            href={`/takedown?trackId=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}`}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Report ${track.title}`}
+            title="Report copyright or license issue"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400"
+          >
+            <Flag className="h-4 w-4" />
+          </a>
         )}
         <span className="w-10 text-right text-xs tabular-nums text-slate-500 dark:text-slate-400">
           {formatDuration(track.durationSec)}
