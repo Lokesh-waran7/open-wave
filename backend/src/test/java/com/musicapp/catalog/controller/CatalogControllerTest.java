@@ -1,5 +1,7 @@
 package com.musicapp.catalog.controller;
 
+import com.musicapp.auth.security.JwtAuthenticationFilter;
+import com.musicapp.auth.service.JwtService;
 import com.musicapp.catalog.dto.HomeResponse;
 import com.musicapp.catalog.dto.TrackDto;
 import com.musicapp.catalog.model.CatalogSource;
@@ -24,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CatalogController.class)
-@Import({SecurityConfig.class, RateLimitFilter.class})
+@Import({SecurityConfig.class, RateLimitFilter.class, JwtAuthenticationFilter.class})
 class CatalogControllerTest {
 
     @Autowired
@@ -32,6 +34,9 @@ class CatalogControllerTest {
 
     @MockitoBean
     private CatalogService catalogService;
+
+    @MockitoBean
+    private JwtService jwtService;
 
     @Test
     void homeEndpoint_isPublicAndReturnsPagedData() throws Exception {

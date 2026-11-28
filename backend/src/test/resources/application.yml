@@ -1,0 +1,7 @@
+app:
+  jwt:
+    secret: test-only-64-byte-hmac-sha-secret-key-for-unit-and-integration-tests-123456
+    access-ttl-seconds: 900
+    refresh-ttl-seconds: 2592000
+    refresh-grace-seconds: 20
+    cookie-secure: false

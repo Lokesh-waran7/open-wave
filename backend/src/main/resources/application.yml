@@ -35,6 +35,13 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173}
   rate-limit:
     requests-per-minute: ${RATE_LIMIT_RPM:120}
+    auth-requests-per-minute: ${AUTH_RATE_LIMIT_RPM:15}
+  jwt:
+    secret: ${JWT_SECRET}
+    access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+    refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:2592000}
+    refresh-grace-seconds: ${JWT_REFRESH_GRACE_SECONDS:20}
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
   ingestion:
     jamendo:
       enabled: ${JAMENDO_ENABLED:false}

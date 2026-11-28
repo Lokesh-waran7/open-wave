@@ -22,16 +22,20 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> generalBuckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> authBuckets = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper;
     private final int requestsPerMinute;
+    private final int authRequestsPerMinute;
 
     public RateLimitFilter(
             ObjectMapper objectMapper,
-            @Value("${app.rate-limit.requests-per-minute:120}") int requestsPerMinute
+            @Value("${app.rate-limit.requests-per-minute:120}") int requestsPerMinute,
+            @Value("${app.rate-limit.auth-requests-per-minute:15}") int authRequestsPerMinute
     ) {
         this.objectMapper = objectMapper;
         this.requestsPerMinute = requestsPerMinute;
+        this.authRequestsPerMinute = authRequestsPerMinute;
     }
 
     @Override
@@ -46,8 +50,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String clientKey = resolveClientIp(request);
-        Bucket bucket = buckets.computeIfAbsent(clientKey, k -> createBucket());
+        String clientIp = resolveClientIp(request);
+        boolean isAuthEndpoint = request.getRequestURI().startsWith("/api/v1/auth/");
+        Bucket bucket = isAuthEndpoint
+                ? authBuckets.computeIfAbsent(clientIp, k -> createBucket(authRequestsPerMinute))
+                : generalBuckets.computeIfAbsent(clientIp, k -> createBucket(requestsPerMinute));
 
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
@@ -65,10 +72,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         response.getWriter().write(objectMapper.writeValueAsString(error));
     }
 
-    private Bucket createBucket() {
+    private Bucket createBucket(int rpm) {
         Bandwidth limit = Bandwidth.builder()
-                .capacity(requestsPerMinute)
-                .refillGreedy(requestsPerMinute, Duration.ofMinutes(1))
+                .capacity(rpm)
+                .refillGreedy(rpm, Duration.ofMinutes(1))
                 .build();
         return Bucket.builder().addLimit(limit).build();
     }
@@ -77,6 +84,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
             return forwarded.split(",")[0].trim();
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
         }
         return request.getRemoteAddr();
     }

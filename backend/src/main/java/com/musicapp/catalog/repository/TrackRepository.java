@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,9 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
 
     @EntityGraph(attributePaths = {"artist", "album"})
     Optional<Track> findByIdAndStatus(UUID id, TrackStatus status);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    List<Track> findByIdInAndStatus(Collection<UUID> ids, TrackStatus status);
 
     @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByStatusOrderByCreatedAtDesc(TrackStatus status, Pageable pageable);
