@@ -51,8 +51,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         String clientIp = resolveClientIp(request);
-        boolean isAuthEndpoint = request.getRequestURI().startsWith("/api/v1/auth/");
-        Bucket bucket = isAuthEndpoint
+        String uri = request.getRequestURI();
+        boolean isStrictEndpoint = uri.startsWith("/api/v1/auth/") || uri.startsWith("/api/v1/jams");
+        Bucket bucket = isStrictEndpoint
                 ? authBuckets.computeIfAbsent(clientIp, k -> createBucket(authRequestsPerMinute))
                 : generalBuckets.computeIfAbsent(clientIp, k -> createBucket(requestsPerMinute));
 

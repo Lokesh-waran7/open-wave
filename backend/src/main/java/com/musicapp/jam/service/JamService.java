@@ -1,0 +1,350 @@
+package com.musicapp.jam.service;
+
+import com.musicapp.auth.repository.UserRepository;
+import com.musicapp.auth.security.AuthenticatedUser;
+import com.musicapp.auth.service.JwtService;
+import com.musicapp.catalog.dto.TrackDto;
+import com.musicapp.catalog.model.Track;
+import com.musicapp.catalog.model.TrackStatus;
+import com.musicapp.catalog.repository.TrackRepository;
+import com.musicapp.common.exception.ResourceNotFoundException;
+import com.musicapp.common.exception.UnauthorizedException;
+import com.musicapp.jam.dto.JamDtos.*;
+import com.musicapp.jam.model.*;
+import com.musicapp.jam.repository.JamParticipantRepository;
+import com.musicapp.jam.repository.JamRepository;
+import com.musicapp.jam.security.JamPrincipal;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+
+@Service
+public class JamService {
+
+    public static final int MAX_PARTICIPANTS = 20;
+    private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private static final int CODE_LENGTH = 6;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final ConcurrentHashMap<String, JamRoom> rooms = new ConcurrentHashMap<>();
+    private final JamRepository jamRepository;
+    private final JamParticipantRepository participantRepository;
+    private final TrackRepository trackRepository;
+    private final UserRepository userRepository;
+    private final JwtService jwtService;
+    private final SimpMessagingTemplate messagingTemplate;
+
+    public JamService(
+            JamRepository jamRepository,
+            JamParticipantRepository participantRepository,
+            TrackRepository trackRepository,
+            UserRepository userRepository,
+            JwtService jwtService,
+            SimpMessagingTemplate messagingTemplate
+    ) {
+        this.jamRepository = jamRepository;
+        this.participantRepository = participantRepository;
+        this.trackRepository = trackRepository;
+        this.userRepository = userRepository;
+        this.jwtService = jwtService;
+        this.messagingTemplate = messagingTemplate;
+    }
+
+    @Transactional
+    public JamSessionResponse createJam(AuthenticatedUser authUser, CreateJamRequest request) {
+        Identity identity = resolveIdentity(authUser, request != null ? request.displayName() : null);
+        String code = generateUniqueCode();
+
+        JamEntity entity = new JamEntity();
+        entity.setCode(code);
+        entity.setHostId(identity.participantId());
+        entity.setStatus(JamStatus.ACTIVE);
+        entity.setControlMode(JamControlMode.HOST_ONLY);
+        entity = jamRepository.save(entity);
+
+        JamParticipantEntity hostRow = new JamParticipantEntity();
+        hostRow.setJamId(entity.getId());
+        hostRow.setUserId(identity.userUuid());
+        hostRow.setGuestName(identity.isGuest() ? identity.displayName() : null);
+        hostRow = participantRepository.save(hostRow);
+
+        List<TrackDto> initialQueue = resolveActiveTracks(request != null ? request.queueTrackIds() : null);
+        TrackDto initialTrack = resolveInitialTrack(request != null ? request.initialTrackId() : null, initialQueue);
+        if (initialTrack != null && initialQueue.stream().noneMatch(t -> t.id().equals(initialTrack.id()))) {
+            List<TrackDto> combined = new ArrayList<>();
+            combined.add(initialTrack);
+            combined.addAll(initialQueue);
+            initialQueue = combined;
+        }
+
+        JamRoom room = new JamRoom(entity.getId(), code, identity.participantId());
+        room.queue.addAll(initialQueue);
+        room.currentTrack = initialTrack;
+        room.participants.put(
+                identity.participantId(),
+                new RoomParticipant(hostRow.getId(), identity.participantId(), identity.displayName(), identity.isGuest(), Instant.now())
+        );
+        rooms.put(code, room);
+
+        String guestToken = identity.isGuest()
+                ? jwtService.generateJamGuestToken(identity.participantId(), identity.displayName(), code)
+                : null;
+
+        JamStateDto state = room.toStateDto();
+        return new JamSessionResponse(
+                code,
+                "/jam/" + code,
+                identity.participantId(),
+                identity.displayName(),
+                guestToken,
+                state
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public JamPreviewResponse getPreview(String rawCode) {
+        String code = normalizeCode(rawCode);
+        JamRoom room = rooms.get(code);
+        if (room == null) {
+            throw new ResourceNotFoundException("Jam not found or has ended: " + code);
+        }
+        room.lock.lock();
+        try {
+            RoomParticipant host = room.participants.get(room.hostId);
+            String hostName = host != null ? host.displayName() : "Host";
+            return new JamPreviewResponse(
+                    code,
+                    room.ended ? JamStatus.ENDED : JamStatus.ACTIVE,
+                    hostName,
+                    room.participants.size(),
+                    room.currentTrack != null ? room.currentTrack.title() : null,
+                    room.currentTrack != null ? room.currentTrack.artistName() : null
+            );
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    @Transactional
+    public JamSessionResponse joinJam(String rawCode, AuthenticatedUser authUser, JoinJamRequest request) {
+        String code = normalizeCode(rawCode);
+        JamRoom room = requireActiveRoom(code);
+        Identity identity = resolveIdentity(authUser, request != null ? request.displayName() : null);
+
+        room.lock.lock();
+        try {
+            if (room.ended) {
+                throw new ResourceNotFoundException("Jam has ended: " + code);
+            }
+            if (!room.participants.containsKey(identity.participantId()) && room.participants.size() >= MAX_PARTICIPANTS) {
+                throw new IllegalArgumentException("Jam is full (max " + MAX_PARTICIPANTS + " participants)");
+            }
+
+            if (!room.participants.containsKey(identity.participantId())) {
+                JamParticipantEntity row = new JamParticipantEntity();
+                row.setJamId(room.jamId);
+                row.setUserId(identity.userUuid());
+                row.setGuestName(identity.isGuest() ? identity.displayName() : null);
+                row = participantRepository.save(row);
+
+                room.participants.put(
+                        identity.participantId(),
+                        new RoomParticipant(row.getId(), identity.participantId(), identity.displayName(), identity.isGuest(), Instant.now())
+                );
+            }
+
+            room.lastActivityAt = Instant.now();
+            JamStateDto state = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.participants", state, state.participants(), identity.displayName() + " joined"));
+
+            String guestToken = identity.isGuest()
+                    ? jwtService.generateJamGuestToken(identity.participantId(), identity.displayName(), code)
+                    : null;
+
+            return new JamSessionResponse(
+                    code,
+                    "/jam/" + code,
+                    identity.participantId(),
+                    identity.displayName(),
+                    guestToken,
+                    state
+            );
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    @Transactional
+    public void leaveJam(String rawCode, String participantId) {
+        String code = normalizeCode(rawCode);
+        JamRoom room = rooms.get(code);
+        if (room == null) return;
+
+        room.lock.lock();
+        try {
+            RoomParticipant removed = room.participants.remove(participantId);
+            if (removed != null) {
+                participantRepository.findById(removed.dbRowId()).ifPresent(entity -> {
+                    entity.setLeftAt(Instant.now());
+                    participantRepository.save(entity);
+                });
+                room.lastActivityAt = Instant.now();
+                JamStateDto state = room.toStateDto();
+                broadcast(code, new JamEventMessage("jam.participants", state, state.participants(), removed.displayName() + " left"));
+            }
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public JamStateDto getSnapshotForPrincipal(String rawCode, JamPrincipal principal) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            return room.toStateDto();
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    protected JamRoom requireActiveRoom(String code) {
+        JamRoom room = rooms.get(code);
+        if (room == null || room.ended) {
+            throw new ResourceNotFoundException("Jam not found or has ended: " + code);
+        }
+        return room;
+    }
+
+    protected void validatePrincipalScope(String code, JamPrincipal principal) {
+        if (principal == null) {
+            throw new UnauthorizedException("Unauthenticated");
+        }
+        if (principal.isGuest() && !code.equals(principal.scopedJamCode())) {
+            throw new UnauthorizedException("Guest token is not valid for Jam " + code);
+        }
+    }
+
+    protected void broadcast(String code, JamEventMessage event) {
+        messagingTemplate.convertAndSend("/topic/jam/" + code, event);
+    }
+
+    private Identity resolveIdentity(AuthenticatedUser authUser, String requestedDisplayName) {
+        if (authUser != null) {
+            String name = userRepository.findById(authUser.id())
+                    .map(u -> u.getDisplayName())
+                    .orElse("Listener");
+            return new Identity(authUser.id().toString(), authUser.id(), name, false);
+        }
+        String cleanName = requestedDisplayName == null ? "" : requestedDisplayName.trim();
+        if (cleanName.length() < 2 || cleanName.length() > 40) {
+            throw new IllegalArgumentException("Display name must be between 2 and 40 characters");
+        }
+        return new Identity("guest-" + UUID.randomUUID(), null, cleanName, true);
+    }
+
+    private TrackDto resolveInitialTrack(UUID trackId, List<TrackDto> fallbackQueue) {
+        if (trackId != null) {
+            return trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
+                    .map(TrackDto::from)
+                    .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
+        }
+        return fallbackQueue.isEmpty() ? null : fallbackQueue.get(0);
+    }
+
+    private List<TrackDto> resolveActiveTracks(List<UUID> trackIds) {
+        if (trackIds == null || trackIds.isEmpty()) return List.of();
+        Map<UUID, Track> byId = new HashMap<>();
+        trackRepository.findByIdInAndStatus(trackIds, TrackStatus.ACTIVE)
+                .forEach(t -> byId.put(t.getId(), t));
+        return trackIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(TrackDto::from)
+                .toList();
+    }
+
+    private String generateUniqueCode() {
+        for (int attempt = 0; attempt < 15; attempt++) {
+            StringBuilder sb = new StringBuilder(CODE_LENGTH);
+            for (int i = 0; i < CODE_LENGTH; i++) {
+                sb.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+            }
+            String candidate = sb.toString();
+            if (!rooms.containsKey(candidate) && !jamRepository.existsByCode(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Could not generate unique Jam code");
+    }
+
+    public static String normalizeCode(String rawCode) {
+        return rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private record Identity(String participantId, UUID userUuid, String displayName, boolean isGuest) {}
+
+    protected record RoomParticipant(
+            UUID dbRowId,
+            String participantId,
+            String displayName,
+            boolean isGuest,
+            Instant joinedAt
+    ) {}
+
+    protected static final class JamRoom {
+        final ReentrantLock lock = new ReentrantLock();
+        final UUID jamId;
+        final String code;
+        String hostId;
+        long version = 1;
+        TrackDto currentTrack;
+        final List<TrackDto> queue = new ArrayList<>();
+        JamPlaybackStatus status = JamPlaybackStatus.PAUSED;
+        long positionMs = 0;
+        long serverTimeMs = System.currentTimeMillis();
+        JamControlMode controlMode = JamControlMode.HOST_ONLY;
+        final LinkedHashMap<String, RoomParticipant> participants = new LinkedHashMap<>();
+        boolean ended = false;
+        Instant lastActivityAt = Instant.now();
+
+        JamRoom(UUID jamId, String code, String hostId) {
+            this.jamId = jamId;
+            this.code = code;
+            this.hostId = hostId;
+        }
+
+        JamStateDto toStateDto() {
+            List<JamParticipantDto> list = participants.values().stream()
+                    .map(p -> new JamParticipantDto(
+                            p.participantId(),
+                            p.displayName(),
+                            p.participantId().equals(hostId),
+                            p.isGuest(),
+                            p.joinedAt()
+                    ))
+                    .toList();
+            return new JamStateDto(
+                    jamId,
+                    code,
+                    version,
+                    currentTrack != null ? currentTrack.id() : null,
+                    currentTrack,
+                    List.copyOf(queue),
+                    status,
+                    positionMs,
+                    serverTimeMs,
+                    hostId,
+                    controlMode,
+                    list
+            );
+        }
+    }
+}

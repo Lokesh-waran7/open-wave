@@ -59,16 +59,21 @@ public class SecurityConfig {
                                 "/api/v1/tracks/**",
                                 "/api/v1/search",
                                 "/api/v1/artists/**",
-                                "/api/v1/albums/**"
+                                "/api/v1/albums/**",
+                                "/api/v1/jams/*"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout",
-                                "/api/v1/plays"
+                                "/api/v1/plays",
+                                "/api/v1/jams",
+                                "/api/v1/jams/*/join",
+                                "/api/v1/jams/*/leave"
                         ).permitAll()
                         .requestMatchers(
+                                "/ws/**",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",

@@ -4,6 +4,8 @@ import type {
   ArtistDetail,
   AuthResponse,
   HomeResponse,
+  JamPreviewResponse,
+  JamSessionResponse,
   LibraryResponse,
   PagedResponse,
   PlayerStateSyncDto,
@@ -287,6 +289,37 @@ export class MusicApiClient {
     if (this.clientType === 'native') {
       await this.tokenStorage.clearRefreshToken();
     }
+  }
+
+  // ---- Jam ----
+
+  async createJam(input: {
+    displayName?: string;
+    initialTrackId?: string;
+    queueTrackIds?: string[];
+  } = {}): Promise<JamSessionResponse> {
+    return this.request<JamSessionResponse>('/jams', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getJamPreview(code: string): Promise<JamPreviewResponse> {
+    return this.request<JamPreviewResponse>(`/jams/${encodeURIComponent(code)}`);
+  }
+
+  async joinJam(code: string, input: { displayName?: string } = {}): Promise<JamSessionResponse> {
+    return this.request<JamSessionResponse>(`/jams/${encodeURIComponent(code)}/join`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async leaveJam(code: string, participantId?: string): Promise<void> {
+    const query = participantId ? `?participantId=${encodeURIComponent(participantId)}` : '';
+    return this.request<void>(`/jams/${encodeURIComponent(code)}/leave${query}`, {
+      method: 'POST',
+    });
   }
 
   private async applyAuthResponse(res: AuthResponse): Promise<void> {

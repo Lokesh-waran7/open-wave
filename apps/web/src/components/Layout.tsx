@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Home, Library, LogIn, LogOut, Moon, Radio, Search, Settings, Sun } from 'lucide-react';
 import { FullPlayer, MiniPlayer } from '@music/ui';
 import { useAuthStore } from '@music/api-client';
-import { usePlayerStore } from '@music/player';
+import { useJamStore, usePlayerStore } from '@music/player';
 import type { PlayerStateSyncDto } from '@music/utils';
 import { apiClient } from '../api';
 import type { ThemeMode } from '../theme';
@@ -27,6 +27,7 @@ export function Layout({
 }: LayoutProps) {
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const jamState = useJamStore((s) => s.jamState);
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
 
@@ -71,6 +72,10 @@ export function Layout({
             <NavLink to="/library" className={navLinkClass}>
               <Library className="h-4 w-4" />
               <span>Library</span>
+            </NavLink>
+            <NavLink to="/jam" className={navLinkClass}>
+              <Radio className="h-4 w-4" />
+              <span>Jam</span>
             </NavLink>
             <NavLink to="/settings" className={navLinkClass}>
               <Settings className="h-4 w-4" />
@@ -130,6 +135,9 @@ export function Layout({
           <Link to="/library" aria-label="Library" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
             <Library className="h-5 w-5" />
           </Link>
+          <Link to="/jam" aria-label="Jam" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <Radio className="h-5 w-5" />
+          </Link>
           <Link to="/settings" aria-label="Settings" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
             <Settings className="h-5 w-5" />
           </Link>
@@ -161,6 +169,15 @@ export function Layout({
       {/* Main Content — generous bottom padding so the fixed MiniPlayer never hides the last item */}
       <main className={`flex-1 px-4 py-6 sm:px-6 lg:px-8 ${currentTrack ? 'pb-36 sm:pb-32' : 'pb-16'}`}>
         <div className="mx-auto max-w-6xl">
+          {jamState && (
+            <Link
+              to="/jam"
+              className="mb-4 flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+            >
+              <span>In a Jam with {jamState.participants.length} {jamState.participants.length === 1 ? 'person' : 'people'}</span>
+              <span className="tracking-wider">{jamState.code}</span>
+            </Link>
+          )}
           {resumePrompt && (
             <div
               role="status"

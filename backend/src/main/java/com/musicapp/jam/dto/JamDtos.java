@@ -1,0 +1,76 @@
+package com.musicapp.jam.dto;
+
+import com.musicapp.catalog.dto.TrackDto;
+import com.musicapp.jam.model.JamControlMode;
+import com.musicapp.jam.model.JamPlaybackStatus;
+import com.musicapp.jam.model.JamStatus;
+import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public final class JamDtos {
+
+    private JamDtos() {}
+
+    public record JamParticipantDto(
+            String participantId,
+            String displayName,
+            boolean isHost,
+            boolean isGuest,
+            Instant joinedAt
+    ) {}
+
+    public record JamStateDto(
+            UUID jamId,
+            String code,
+            long version,
+            UUID trackId,
+            TrackDto currentTrack,
+            List<TrackDto> queue,
+            JamPlaybackStatus status,
+            long positionMs,
+            long serverTimeMs,
+            String hostId,
+            JamControlMode controlMode,
+            List<JamParticipantDto> participants
+    ) {}
+
+    public record CreateJamRequest(
+            @Size(min = 2, max = 40, message = "Display name must be between 2 and 40 characters")
+            String displayName,
+            UUID initialTrackId,
+            List<UUID> queueTrackIds
+    ) {}
+
+    public record JoinJamRequest(
+            @Size(min = 2, max = 40, message = "Display name must be between 2 and 40 characters")
+            String displayName
+    ) {}
+
+    public record JamSessionResponse(
+            String code,
+            String sharePath,
+            String participantId,
+            String displayName,
+            String guestToken,
+            JamStateDto state
+    ) {}
+
+    public record JamPreviewResponse(
+            String code,
+            JamStatus status,
+            String hostDisplayName,
+            int participantCount,
+            String currentTrackTitle,
+            String currentTrackArtist
+    ) {}
+
+    public record JamEventMessage(
+            String type,
+            JamStateDto state,
+            List<JamParticipantDto> participants,
+            String message
+    ) {}
+}

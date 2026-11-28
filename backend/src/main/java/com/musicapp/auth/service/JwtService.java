@@ -52,10 +52,36 @@ public class JwtService {
                 .parseSignedClaims(token)
                 .getPayload();
 
+        String typ = claims.get("typ", String.class);
+        if ("jam_guest".equals(typ)) {
+            throw new io.jsonwebtoken.JwtException("Guest token cannot be used as user access token");
+        }
         UUID userId = UUID.fromString(claims.getSubject());
         String email = claims.get("email", String.class);
         UserRole role = UserRole.valueOf(claims.get("role", String.class));
         return new AuthenticatedUser(userId, email, role);
+    }
+
+    public String generateJamGuestToken(String guestId, String displayName, String jamCode) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusSeconds(4 * 3600L);
+        return Jwts.builder()
+                .subject(guestId)
+                .claim("typ", "jam_guest")
+                .claim("displayName", displayName)
+                .claim("jamCode", jamCode)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(secretKey)
+                .compact();
+    }
+
+    public Claims parseAnyTokenClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     public long getAccessTtlSeconds() {

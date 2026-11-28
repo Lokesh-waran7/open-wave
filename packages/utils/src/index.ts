@@ -216,3 +216,54 @@ export interface PlayerStateSyncDto {
   version: number;
   updatedAt: string;
 }
+
+export type JamControlMode = 'HOST_ONLY' | 'EVERYONE' | 'SUGGEST';
+export type JamPlaybackStatus = 'PLAYING' | 'PAUSED';
+
+export interface JamParticipant {
+  participantId: string;
+  displayName: string;
+  isHost: boolean;
+  isGuest: boolean;
+  joinedAt: string;
+}
+
+export interface JamState {
+  jamId: string;
+  code: string;
+  version: number;
+  trackId: string | null;
+  currentTrack: TrackSummary | null;
+  queue: TrackSummary[];
+  status: JamPlaybackStatus;
+  positionMs: number;
+  serverTimeMs: number;
+  hostId: string;
+  controlMode: JamControlMode;
+  participants: JamParticipant[];
+}
+
+export interface JamSessionResponse {
+  code: string;
+  sharePath: string;
+  participantId: string;
+  displayName: string;
+  guestToken: string | null;
+  state: JamState;
+}
+
+export interface JamPreviewResponse {
+  code: string;
+  status: 'ACTIVE' | 'ENDED';
+  hostDisplayName: string;
+  participantCount: number;
+  currentTrackTitle: string | null;
+  currentTrackArtist: string | null;
+}
+
+export interface JamEventMessage {
+  type: string;
+  state: JamState | null;
+  participants: JamParticipant[] | null;
+  message: string | null;
+}

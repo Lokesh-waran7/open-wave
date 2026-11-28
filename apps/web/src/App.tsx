@@ -14,6 +14,8 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { PlaylistDetailPage } from './pages/PlaylistDetailPage';
+import { JamPage } from './pages/JamPage';
+import { JamJoinPage } from './pages/JamJoinPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PrivacyPage, TakedownPage, TermsPage } from './pages/LegalPages';
 import { applyTheme, getInitialTheme, type ThemeMode } from './theme';
@@ -57,6 +59,8 @@ function AppShell() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/library" element={<LibraryPage onAddToPlaylist={setPlaylistModalTrack} />} />
           <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
+          <Route path="/jam" element={<JamPage />} />
+          <Route path="/jam/:code" element={<JamJoinPage />} />
           <Route path="/settings" element={<SettingsPage theme={theme} onSetTheme={setTheme} />} />
           <Route path="/legal/terms" element={<TermsPage />} />
           <Route path="/legal/privacy" element={<PrivacyPage />} />
