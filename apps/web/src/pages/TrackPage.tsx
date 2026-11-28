@@ -1,15 +1,21 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { ListPlus, Music, Pause, Play } from 'lucide-react';
+import { FolderPlus, Heart, ListPlus, Music, Pause, Play } from 'lucide-react';
 import { LicenseBadge } from '@music/ui';
 import { useTrackQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
-import { formatDuration, formatGenreLabel, formatSourceLabel } from '@music/utils';
+import { formatDuration, formatGenreLabel, formatSourceLabel, type TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { useLibraryActions } from '../hooks/useLibraryActions';
 
-export function TrackPage() {
+interface TrackPageProps {
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export function TrackPage({ onAddToPlaylist }: TrackPageProps) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const trackQuery = useTrackQuery(id, apiClient);
+  const { isTrackLiked, toggleLike } = useLibraryActions();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
@@ -60,6 +66,26 @@ export function TrackPage() {
             >
               {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleLike(track)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium ${
+                isTrackLiked(track.id)
+                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-500'
+                  : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Heart className={`h-4 w-4 ${isTrackLiked(track.id) ? 'fill-current' : ''}`} />
+              <span>{isTrackLiked(track.id) ? 'Liked' : 'Like'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddToPlaylist(track)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              <FolderPlus className="h-4 w-4" />
+              <span>Add to Playlist</span>
             </button>
             <button
               type="button"

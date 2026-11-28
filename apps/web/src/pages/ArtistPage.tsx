@@ -1,15 +1,25 @@
 import { useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { User } from 'lucide-react';
 import { AlbumCard, TrackRow } from '@music/ui';
-import { useArtistQuery } from '@music/api-client';
+import { useArtistQuery, useAuthStore, useLibraryQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
-import { formatSourceLabel } from '@music/utils';
+import { formatSourceLabel, type TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { useLibraryActions } from '../hooks/useLibraryActions';
 
-export function ArtistPage() {
+interface ArtistPageProps {
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export function ArtistPage({ onAddToPlaylist }: ArtistPageProps) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
   const artistQuery = useArtistQuery(id, 0, 30, apiClient);
+  const libraryQuery = useLibraryQuery(0, 50, apiClient);
+  const { isTrackLiked, toggleLike } = useLibraryActions();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
@@ -23,6 +33,22 @@ export function ArtistPage() {
   }
 
   const { artist, tracks, albums } = artistQuery.data;
+  const isFollowing = Boolean(
+    user && libraryQuery.data?.followedArtists.items.some((a) => a.id === artist.id),
+  );
+
+  const handleToggleFollow = async () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (isFollowing) {
+      await apiClient.unfollowArtist(artist.id);
+    } else {
+      await apiClient.followArtist(artist.id);
+    }
+    await queryClient.invalidateQueries({ queryKey: ['library'] });
+  };
 
   return (
     <div className="space-y-8">
@@ -34,12 +60,25 @@ export function ArtistPage() {
             <User className="h-10 w-10 text-slate-400" />
           )}
         </div>
-        <div>
+        <div className="flex-1">
           <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
             Artist · {formatSourceLabel(artist.source)}
           </span>
           <h1 className="mt-1 text-3xl font-bold">{artist.name}</h1>
           {artist.bio && <p className="mt-1 max-w-2xl text-sm text-slate-600 dark:text-slate-400">{artist.bio}</p>}
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => void handleToggleFollow()}
+              className={`rounded-xl px-4 py-1.5 text-xs font-semibold ${
+                isFollowing
+                  ? 'border border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                  : 'bg-emerald-500 text-white hover:bg-emerald-600'
+              }`}
+            >
+              {isFollowing ? 'Following' : 'Follow'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -65,7 +104,10 @@ export function ArtistPage() {
                 track={track}
                 isCurrent={isCurrent}
                 isPlaying={isCurrent && (status === 'playing' || status === 'loading')}
+                isLiked={isTrackLiked(track.id)}
                 onPlay={() => (isCurrent ? togglePlay() : setQueueAndPlay(tracks.items, idx))}
+                onToggleLike={() => void toggleLike(track)}
+                onAddToPlaylist={onAddToPlaylist}
                 onAddToQueue={addToQueue}
                 onSelectTrack={(trackId) => navigate(`/tracks/${trackId}`)}
               />

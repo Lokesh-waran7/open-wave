@@ -3,12 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import { AlbumCard, TrackRow } from '@music/ui';
 import { useHomeQuery, useTracksQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
-import { formatGenreLabel } from '@music/utils';
+import { formatGenreLabel, type TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { useLibraryActions } from '../hooks/useLibraryActions';
 
-export function HomePage() {
+interface HomePageProps {
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export function HomePage({ onAddToPlaylist }: HomePageProps) {
   const [selectedGenre, setSelectedGenre] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
+  const { isTrackLiked, toggleLike } = useLibraryActions();
 
   const homeQuery = useHomeQuery(0, 20, apiClient);
   const genreTracksQuery = useTracksQuery(
@@ -108,7 +114,10 @@ export function HomePage() {
                 track={track}
                 isCurrent={isCurrent}
                 isPlaying={isCurrent && (status === 'playing' || status === 'loading')}
+                isLiked={isTrackLiked(track.id)}
                 onPlay={() => (isCurrent ? togglePlay() : setQueueAndPlay(activeTracks, idx))}
+                onToggleLike={() => void toggleLike(track)}
+                onAddToPlaylist={onAddToPlaylist}
                 onAddToQueue={addToQueue}
                 onSelectArtist={(artistId) => navigate(`/artists/${artistId}`)}
                 onSelectTrack={(trackId) => navigate(`/tracks/${trackId}`)}

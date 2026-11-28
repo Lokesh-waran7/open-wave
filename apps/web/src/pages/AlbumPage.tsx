@@ -3,12 +3,19 @@ import { Disc3 } from 'lucide-react';
 import { TrackRow } from '@music/ui';
 import { useAlbumQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
+import type { TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { useLibraryActions } from '../hooks/useLibraryActions';
 
-export function AlbumPage() {
+interface AlbumPageProps {
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export function AlbumPage({ onAddToPlaylist }: AlbumPageProps) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const albumQuery = useAlbumQuery(id, 0, 50, apiClient);
+  const { isTrackLiked, toggleLike } = useLibraryActions();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
@@ -68,7 +75,10 @@ export function AlbumPage() {
               track={track}
               isCurrent={isCurrent}
               isPlaying={isCurrent && (status === 'playing' || status === 'loading')}
+              isLiked={isTrackLiked(track.id)}
               onPlay={() => (isCurrent ? togglePlay() : setQueueAndPlay(tracks.items, idx))}
+              onToggleLike={() => void toggleLike(track)}
+              onAddToPlaylist={onAddToPlaylist}
               onAddToQueue={addToQueue}
               onSelectArtist={(artistId) => navigate(`/artists/${artistId}`)}
               onSelectTrack={(trackId) => navigate(`/tracks/${trackId}`)}

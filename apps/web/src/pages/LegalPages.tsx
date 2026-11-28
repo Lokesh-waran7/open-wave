@@ -23,7 +23,7 @@ export function PrivacyPage() {
   return (
     <LegalNotice
       title="Privacy Policy"
-      body="Guest listeners can browse and stream without creating an account. Playback queue, volume, and theme preferences are stored locally in your browser."
+      body="Guest listeners can browse and stream without creating an account; queue, likes, volume, and theme preferences stay in your browser. If you create an account, we store your email, display name, BCrypt password hash, playlists, likes, follows, and synced queue. When you delete your account (DELETE /api/v1/me), all personal account data, playlists, likes, follows, refresh tokens, and saved queue are permanently deleted, and any play_history rows are anonymized by setting user_id to NULL."
     />
   );
 }

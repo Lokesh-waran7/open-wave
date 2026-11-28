@@ -1,4 +1,8 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ApiClientError, useAuthStore } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
+import { apiClient } from '../api';
 import type { ThemeMode } from '../theme';
 
 interface SettingsPageProps {
@@ -7,8 +11,33 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ theme, onSetTheme }: SettingsPageProps) {
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
   const queueLength = usePlayerStore((s) => s.queue.length);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
+
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      await apiClient.deleteAccount(deletePassword);
+      setDeletePassword('');
+      navigate('/');
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setDeleteError(err.message);
+      } else {
+        setDeleteError('Could not delete account.');
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="max-w-xl space-y-6">
@@ -36,9 +65,10 @@ export function SettingsPage({ theme, onSetTheme }: SettingsPageProps) {
       </section>
 
       <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-        <h2 className="text-base font-semibold">Guest Mode &amp; Local Queue</h2>
+        <h2 className="text-base font-semibold">Playback &amp; Local Queue</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Your playback queue, position, and volume are saved locally in your browser without an account.
+          Your playback queue, position, and volume are saved locally in your browser
+          {user ? ' and synced to your account.' : ' without an account.'}
         </p>
         <div className="mt-4 flex items-center justify-between">
           <span className="text-sm text-slate-600 dark:text-slate-300">
@@ -54,6 +84,39 @@ export function SettingsPage({ theme, onSetTheme }: SettingsPageProps) {
           </button>
         </div>
       </section>
+
+      {user && (
+        <section className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-5">
+          <h2 className="text-base font-semibold text-rose-600 dark:text-rose-400">Delete Account</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            Permanently deletes your account, playlists, likes, follows, and saved queue.
+            Play history entries are anonymized (user reference removed).
+          </p>
+          <form onSubmit={handleDeleteAccount} className="mt-4 space-y-3">
+            {deleteError && (
+              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                {deleteError}
+              </p>
+            )}
+            <input
+              type="password"
+              required
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Confirm your password"
+              aria-label="Confirm your password to delete account"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={deleting || !deletePassword}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {deleting ? 'Deleting...' : 'Delete My Account'}
+            </button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

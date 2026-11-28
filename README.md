@@ -63,3 +63,10 @@ Flyway automatically applies `V1__init_schema.sql` and `V2__search_indexes.sql`.
 - Build (with PWA manifest & service worker): `corepack pnpm -r build`
 - Unit & component tests (Vitest): `corepack pnpm -r test`
 - E2E smoke test (Playwright): `corepack pnpm --filter @music/web exec playwright test`
+
+## Phase 3: Accounts, Library & Sync
+
+### Same-Origin Dev & Same-Site Production Setup
+- **Development**: `apps/web/vite.config.ts` proxies `/api` to `http://localhost:8080`, so the web app and API share the `http://localhost:5173` origin. This lets the `HttpOnly; SameSite=Lax; Path=/api/v1/auth` refresh cookie work without cross-origin cookie issues.
+- **Production**: Deploy behind a same-site reverse proxy/rewrite (for example Cloudflare Pages/Workers routing `/api/*` to the Spring Boot origin) or use sibling subdomains (`app.yourdomain.com` + `api.yourdomain.com` with `AUTH_COOKIE_SECURE=true`).
+- **Required env var**: Set `JWT_SECRET` in `.env` (at least 32 random characters).

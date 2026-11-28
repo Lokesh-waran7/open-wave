@@ -1,8 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MiniPlayer, TrackRow } from '@music/ui';
-import { usePlayerStore } from '@music/player';
+import { MusicApiClient, useAuthStore } from '@music/api-client';
+import { useGuestLikesStore, usePlayerStore } from '@music/player';
 import { formatGenreLabel, inferLicenseLabel, type TrackSummary } from '@music/utils';
+import { LoginPage } from './pages/LoginPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { workboxConfig } from './pwaConfig';
 
@@ -75,7 +80,11 @@ describe('Phase 2 UI components', () => {
 
   it('SettingsPage switches between dark and light themes', () => {
     const onSetTheme = vi.fn();
-    render(<SettingsPage theme="dark" onSetTheme={onSetTheme} />);
+    render(
+      <MemoryRouter>
+        <SettingsPage theme="dark" onSetTheme={onSetTheme} />
+      </MemoryRouter>,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'light' }));
     expect(onSetTheme).toHaveBeenCalledWith('light');
@@ -100,5 +109,57 @@ describe('Phase 2 UI components', () => {
     const denylist = workboxConfig.navigateFallbackDenylist ?? [];
     expect(denylist.some((re) => re.test('/api/v1/home'))).toBe(true);
     expect(denylist.some((re) => re.test('/ws'))).toBe(true);
+  });
+
+  it('single-flight refresh coalesces concurrent refresh calls into one request', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          accessToken: 'new-jwt',
+          expiresInSeconds: 900,
+          refreshToken: null,
+          user: { id: 'u1', email: 'a@b.com', displayName: 'A', role: 'LISTENER' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const client = new MusicApiClient({ baseUrl: '/api/v1', clientType: 'web' });
+    const [r1, r2, r3] = await Promise.all([client.refresh(), client.refresh(), client.refresh()]);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(r1?.accessToken).toBe('new-jwt');
+    expect(r2?.accessToken).toBe('new-jwt');
+    expect(r3?.accessToken).toBe('new-jwt');
+    vi.unstubAllGlobals();
+  });
+
+  it('guest likes store toggles and LibraryPage shows guest prompt when logged out', () => {
+    useAuthStore.getState().clearSession();
+    useGuestLikesStore.getState().clearLikes();
+
+    const liked = useGuestLikesStore.getState().toggleLike('t-1');
+    expect(liked).toBe(true);
+    expect(useGuestLikesStore.getState().likedTrackIds).toEqual(['t-1']);
+
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <LibraryPage onAddToPlaylist={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/Guest Mode/i)).toBeInTheDocument();
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument();
   });
 });

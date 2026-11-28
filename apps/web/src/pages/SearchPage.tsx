@@ -4,12 +4,19 @@ import { Search as SearchIcon, User } from 'lucide-react';
 import { AlbumCard, TrackRow } from '@music/ui';
 import { useSearchQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
+import type { TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { useLibraryActions } from '../hooks/useLibraryActions';
 
-export function SearchPage() {
+interface SearchPageProps {
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
   const [input, setInput] = useState('');
   const [debounced, setDebounced] = useState('');
   const navigate = useNavigate();
+  const { isTrackLiked, toggleLike } = useLibraryActions();
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(input.trim()), 300);
@@ -74,7 +81,10 @@ export function SearchPage() {
                       track={track}
                       isCurrent={isCurrent}
                       isPlaying={isCurrent && (status === 'playing' || status === 'loading')}
+                      isLiked={isTrackLiked(track.id)}
                       onPlay={() => (isCurrent ? togglePlay() : setQueueAndPlay(tracks, idx))}
+                      onToggleLike={() => void toggleLike(track)}
+                      onAddToPlaylist={onAddToPlaylist}
                       onAddToQueue={addToQueue}
                       onSelectArtist={(artistId) => navigate(`/artists/${artistId}`)}
                       onSelectTrack={(trackId) => navigate(`/tracks/${trackId}`)}
