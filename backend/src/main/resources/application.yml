@@ -48,9 +48,24 @@ app:
       client-id: ${JAMENDO_CLIENT_ID:}
       base-url: https://api.jamendo.com/v3.0
       cron: ${JAMENDO_INGEST_CRON:0 0 3 * * *}
-      batch-size: 50
+      batch-size: 200
     audius:
-      enabled: ${AUDIUS_ENABLED:false}
+      enabled: ${OPENWAVE_INGESTION_AUDIUS_ENABLED:${AUDIUS_ENABLED:false}}
       app-name: ${AUDIUS_APP_NAME:adfree-music-app}
       base-url: https://discoveryprovider.audius.co/v1
       batch-size: 30
+
+openwave:
+  ingestion:
+    audius:
+      enabled: ${OPENWAVE_INGESTION_AUDIUS_ENABLED:false}
+    jamendo:
+      indian-tags: ${OPENWAVE_INGESTION_JAMENDO_INDIAN_TAGS:indian,hindi,tamil,bollywood,carnatic,sitar,bhangra,world}
+      pages-per-tag: ${OPENWAVE_INGESTION_JAMENDO_PAGES_PER_TAG:2}
+    internet-archive:
+      enabled: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ENABLED:true}
+      base-url: https://archive.org
+      max-items: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_ITEMS:60}
+      max-tracks: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_TRACKS:300}
+      rows-per-page: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ROWS:50}
+      user-agent: OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)

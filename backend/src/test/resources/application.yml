@@ -5,3 +5,13 @@ app:
     refresh-ttl-seconds: 2592000
     refresh-grace-seconds: 20
     cookie-secure: false
+  ingestion:
+    jamendo:
+      enabled: false
+
+openwave:
+  ingestion:
+    audius:
+      enabled: false
+    internet-archive:
+      enabled: false

@@ -5,6 +5,7 @@ import com.musicapp.catalog.model.CatalogSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Component
+@ConditionalOnProperty(name = "openwave.ingestion.audius.enabled", havingValue = "true")
 public class AudiusImporter implements CatalogSourceImporter {
 
     private static final Logger log = LoggerFactory.getLogger(AudiusImporter.class);
@@ -24,7 +26,7 @@ public class AudiusImporter implements CatalogSourceImporter {
 
     public AudiusImporter(
             RestClient.Builder restClientBuilder,
-            @Value("${app.ingestion.audius.enabled:false}") boolean enabled,
+            @Value("${openwave.ingestion.audius.enabled:false}") boolean enabled,
             @Value("${app.ingestion.audius.app-name:adfree-music-app}") String appName,
             @Value("${app.ingestion.audius.base-url:https://discoveryprovider.audius.co/v1}") String baseUrl,
             @Value("${app.ingestion.audius.batch-size:30}") int batchSize
