@@ -116,7 +116,7 @@ export function inferLicenseLabel(licenseUrl: string, storedLabel?: string): str
   if (storedLabel && storedLabel.trim() !== '' && storedLabel.trim().toLowerCase() !== 'creative commons') {
     return storedLabel.trim();
   }
-  return '';
+  return 'License';
 }
 
 const GENRE_DISPLAY_NAMES: Record<string, string> = {

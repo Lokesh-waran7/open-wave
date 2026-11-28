@@ -12,7 +12,7 @@ export function LicenseBadge({ source, licenseType, licenseUrl, compact = false 
   const safeUrl = (licenseUrl ?? '').trim();
   const hasValidUrl = safeUrl.startsWith('https://') || safeUrl.startsWith('http://');
   const displayLicense = inferLicenseLabel(safeUrl, licenseType);
-  const showBadge = hasValidUrl && displayLicense.length > 0;
+  const showBadge = hasValidUrl && displayLicense.length > 0 && displayLicense !== 'License';
 
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
