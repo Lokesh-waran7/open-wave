@@ -22,7 +22,7 @@ import java.util.List;
 public class CatalogIngestionService {
 
     private static final Logger log = LoggerFactory.getLogger(CatalogIngestionService.class);
-    private static final int DEFAULT_BATCH_LIMIT = 50;
+    private static final int DEFAULT_BATCH_LIMIT = 200;
 
     private final List<CatalogSourceImporter> importers;
     private final ArtistRepository artistRepository;

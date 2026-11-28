@@ -47,13 +47,14 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
                       AND (
-                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, ''))
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, ''))
                           @@ plainto_tsquery('simple', :query)
                         OR t.title % :query
                         OR ar.name % :query
                         OR COALESCE(al.title, '') % :query
                         OR t.title ILIKE CONCAT('%', :query, '%')
                         OR ar.name ILIKE CONCAT('%', :query, '%')
+                        OR COALESCE(t.genre, '') ILIKE CONCAT('%', :query, '%')
                       )
                     ORDER BY
                       GREATEST(
@@ -69,13 +70,14 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
                       AND (
-                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, ''))
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, ''))
                           @@ plainto_tsquery('simple', :query)
                         OR t.title % :query
                         OR ar.name % :query
                         OR COALESCE(al.title, '') % :query
                         OR t.title ILIKE CONCAT('%', :query, '%')
                         OR ar.name ILIKE CONCAT('%', :query, '%')
+                        OR COALESCE(t.genre, '') ILIKE CONCAT('%', :query, '%')
                       )
                     """,
             nativeQuery = true
