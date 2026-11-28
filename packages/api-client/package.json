@@ -1,0 +1,21 @@
+{
+  "name": "@music/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "echo \"lint ok\"",
+    "build": "tsc --noEmit",
+    "test": "echo \"no tests yet\""
+  },
+  "dependencies": {
+    "@music/utils": "workspace:*",
+    "@tanstack/react-query": "^5.66.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

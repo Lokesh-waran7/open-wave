@@ -17,8 +17,10 @@ target/
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs & test artifacts
 *.log
+test-results/
+playwright-report/
 
 # Native wrappers (generated/local)
 apps/mobile/android/

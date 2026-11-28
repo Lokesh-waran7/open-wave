@@ -1,0 +1,106 @@
+import { ChevronUp, Music, Pause, Play, SkipForward } from 'lucide-react';
+import { formatDuration } from '@music/utils';
+import { usePlayerStore } from '@music/player';
+import { LicenseBadge } from './LicenseBadge';
+
+export interface MiniPlayerProps {
+  onExpand: () => void;
+}
+
+export function MiniPlayer({ onExpand }: MiniPlayerProps) {
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const status = usePlayerStore((s) => s.status);
+  const positionSec = usePlayerStore((s) => s.positionSec);
+  const durationSec = usePlayerStore((s) => s.durationSec);
+  const lastError = usePlayerStore((s) => s.lastError);
+  const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const next = usePlayerStore((s) => s.next);
+
+  if (!currentTrack) return null;
+
+  const total = durationSec > 0 ? durationSec : currentTrack.durationSec;
+  const progressPct = total > 0 ? Math.min(100, (positionSec / total) * 100) : 0;
+  const isPlaying = status === 'playing' || status === 'loading';
+
+  return (
+    <div
+      role="region"
+      aria-label="Mini player"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95"
+    >
+      <div className="h-1 w-full bg-slate-200 dark:bg-slate-800">
+        <div
+          className="h-full bg-emerald-500 transition-[width] duration-300"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      {lastError && (
+        <div className="bg-amber-500/15 px-4 py-1 text-center text-xs text-amber-700 dark:text-amber-300">
+          {lastError}
+        </div>
+      )}
+
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5">
+        <button
+          type="button"
+          onClick={onExpand}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-200 dark:bg-slate-800">
+            {currentTrack.coverUrl ? (
+              <img src={currentTrack.coverUrl} alt={currentTrack.title} className="h-full w-full object-cover" />
+            ) : (
+              <Music className="h-5 w-5 text-slate-400" aria-hidden="true" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+              {currentTrack.title}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+              <span className="truncate">{currentTrack.artistName}</span>
+              <span aria-hidden="true">·</span>
+              <LicenseBadge
+                source={currentTrack.source}
+                licenseType={currentTrack.licenseType}
+                licenseUrl={currentTrack.licenseUrl}
+                compact
+              />
+            </div>
+          </div>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden text-xs tabular-nums text-slate-500 sm:inline">
+            {formatDuration(positionSec)} / {formatDuration(total)}
+          </span>
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500 text-white hover:bg-emerald-600"
+          >
+            {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => next(false)}
+            aria-label="Next track"
+            className="rounded-full p-2 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <SkipForward className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onExpand}
+            aria-label="Open full player"
+            className="rounded-full p-2 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <ChevronUp className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
