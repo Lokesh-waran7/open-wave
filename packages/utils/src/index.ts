@@ -104,18 +104,19 @@ export function formatSourceLabel(source: TrackSource): string {
 }
 
 export function inferLicenseLabel(licenseUrl: string, storedLabel?: string): string {
-  const lower = licenseUrl.toLowerCase();
+  const lower = (licenseUrl ?? '').trim().toLowerCase();
   if (lower.includes('/by-nc-nd/') || lower.endsWith('/by-nc-nd')) return 'CC BY-NC-ND';
   if (lower.includes('/by-nc-sa/') || lower.endsWith('/by-nc-sa')) return 'CC BY-NC-SA';
   if (lower.includes('/by-nc/') || lower.endsWith('/by-nc')) return 'CC BY-NC';
   if (lower.includes('/by-nd/') || lower.endsWith('/by-nd')) return 'CC BY-ND';
   if (lower.includes('/by-sa/') || lower.endsWith('/by-sa')) return 'CC BY-SA';
   if (lower.includes('/by/') || lower.endsWith('/by')) return 'CC BY';
-  if (lower.includes('/zero/') || lower.includes('/cc0')) return 'CC0';
+  if (lower.includes('/publicdomain/zero/') || lower.includes('/zero/') || lower.includes('/cc0')) return 'CC0';
+  if (lower.includes('/publicdomain/mark/') || lower.includes('/licenses/publicdomain')) return 'Public Domain';
   if (storedLabel && storedLabel.trim() !== '' && storedLabel.trim().toLowerCase() !== 'creative commons') {
-    return storedLabel;
+    return storedLabel.trim();
   }
-  return 'License';
+  return '';
 }
 
 const GENRE_DISPLAY_NAMES: Record<string, string> = {
@@ -123,13 +124,19 @@ const GENRE_DISPLAY_NAMES: Record<string, string> = {
   'alternative-hip-hop': 'Alternative Hip-Hop',
   alternativerock: 'Alternative Rock',
   'alternative-rock': 'Alternative Rock',
+  bhangra: 'Bhangra',
+  bollywood: 'Bollywood',
+  carnatic: 'Carnatic',
   chillout: 'Chillout',
   drumandbass: 'Drum & Bass',
   'drum-and-bass': 'Drum & Bass',
   dnb: 'Drum & Bass',
   edm: 'EDM',
+  hindi: 'Hindi',
+  hindustani: 'Hindustani',
   hiphop: 'Hip-Hop',
   'hip-hop': 'Hip-Hop',
+  indian: 'Indian',
   indiepop: 'Indie Pop',
   'indie-pop': 'Indie Pop',
   indierock: 'Indie Rock',
@@ -146,10 +153,13 @@ const GENRE_DISPLAY_NAMES: Record<string, string> = {
   'r&b': 'R&B',
   singersongwriter: 'Singer-Songwriter',
   'singer-songwriter': 'Singer-Songwriter',
+  sitar: 'Sitar',
   synthpop: 'Synth-Pop',
   'synth-pop': 'Synth-Pop',
+  tamil: 'Tamil',
   triphop: 'Trip-Hop',
   'trip-hop': 'Trip-Hop',
+  world: 'World',
 };
 
 export function formatGenreLabel(genre: string): string {
