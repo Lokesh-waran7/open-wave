@@ -165,3 +165,54 @@ export function formatGenreLabel(genre: string): string {
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
     .join(' ');
 }
+
+export type UserRole = 'LISTENER' | 'ARTIST' | 'ADMIN';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  expiresInSeconds: number;
+  refreshToken: string | null;
+  user: AuthUser;
+}
+
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  isPublic: boolean;
+  trackCount: number;
+  updatedAt: string;
+}
+
+export interface PlaylistDetail {
+  playlist: PlaylistSummary;
+  tracks: TrackSummary[];
+}
+
+export interface PlayHistoryItem {
+  id: string;
+  track: TrackSummary;
+  playedAt: string;
+  device: string | null;
+}
+
+export interface LibraryResponse {
+  likedTracks: PagedResponse<TrackSummary>;
+  playlists: PagedResponse<PlaylistSummary>;
+  followedArtists: PagedResponse<ArtistSummary>;
+}
+
+export interface PlayerStateSyncDto {
+  queue: TrackSummary[];
+  currentIndex: number;
+  positionSec: number;
+  version: number;
+  updatedAt: string;
+}

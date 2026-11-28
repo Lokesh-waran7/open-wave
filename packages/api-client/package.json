@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@music/utils": "workspace:*",
-    "@tanstack/react-query": "^5.66.0"
+    "@tanstack/react-query": "^5.66.0",
+    "zustand": "^5.0.3"
   },
   "devDependencies": {
     "typescript": "^5.7.2"

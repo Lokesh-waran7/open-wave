@@ -1,4 +1,4 @@
-import { ListPlus, Music, Pause, Play } from 'lucide-react';
+import { FolderPlus, Heart, ListPlus, Music, Pause, Play } from 'lucide-react';
 import { formatDuration, type TrackSummary } from '@music/utils';
 import { LicenseBadge } from './LicenseBadge';
 
@@ -6,8 +6,11 @@ export interface TrackRowProps {
   track: TrackSummary;
   isCurrent: boolean;
   isPlaying: boolean;
+  isLiked?: boolean;
   onPlay: (track: TrackSummary) => void;
   onAddToQueue?: (track: TrackSummary) => void;
+  onToggleLike?: (track: TrackSummary) => void;
+  onAddToPlaylist?: (track: TrackSummary) => void;
   onSelectArtist?: (artistId: string) => void;
   onSelectTrack?: (trackId: string) => void;
 }
@@ -16,8 +19,11 @@ export function TrackRow({
   track,
   isCurrent,
   isPlaying,
+  isLiked = false,
   onPlay,
   onAddToQueue,
+  onToggleLike,
+  onAddToPlaylist,
   onSelectArtist,
   onSelectTrack,
 }: TrackRowProps) {
@@ -87,7 +93,34 @@ export function TrackRow({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
+        {onToggleLike && (
+          <button
+            type="button"
+            onClick={() => onToggleLike(track)}
+            aria-label={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`}
+            aria-pressed={isLiked}
+            title={isLiked ? 'Unlike' : 'Like'}
+            className={`rounded-lg p-1.5 transition-colors ${
+              isLiked
+                ? 'text-rose-500 hover:bg-rose-500/10'
+                : 'text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+          </button>
+        )}
+        {onAddToPlaylist && (
+          <button
+            type="button"
+            onClick={() => onAddToPlaylist(track)}
+            aria-label={`Add ${track.title} to playlist`}
+            title="Add to playlist"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+          >
+            <FolderPlus className="h-4 w-4" />
+          </button>
+        )}
         {onAddToQueue && (
           <button
             type="button"
