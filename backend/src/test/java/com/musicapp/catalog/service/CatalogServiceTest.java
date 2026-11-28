@@ -1,0 +1,126 @@
+package com.musicapp.catalog.service;
+
+import com.musicapp.catalog.dto.HomeResponse;
+import com.musicapp.catalog.dto.TrackDto;
+import com.musicapp.catalog.model.*;
+import com.musicapp.catalog.repository.AlbumRepository;
+import com.musicapp.catalog.repository.ArtistRepository;
+import com.musicapp.catalog.repository.TrackRepository;
+import com.musicapp.common.dto.PagedResponse;
+import com.musicapp.common.exception.ResourceNotFoundException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class CatalogServiceTest {
+
+    @Mock
+    private TrackRepository trackRepository;
+    @Mock
+    private ArtistRepository artistRepository;
+    @Mock
+    private AlbumRepository albumRepository;
+
+    private CatalogService catalogService;
+
+    @BeforeEach
+    void setUp() {
+        catalogService = new CatalogService(trackRepository, artistRepository, albumRepository);
+    }
+
+    @Test
+    void getTrack_returnsTrackDtoWithLicenseInfo() {
+        UUID trackId = UUID.randomUUID();
+        Track track = sampleTrack(trackId, "Open Sky", "CC BY", "https://creativecommons.org/licenses/by/4.0/");
+
+        when(trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)).thenReturn(Optional.of(track));
+
+        TrackDto result = catalogService.getTrack(trackId);
+
+        assertThat(result.id()).isEqualTo(trackId);
+        assertThat(result.title()).isEqualTo("Open Sky");
+        assertThat(result.licenseType()).isEqualTo("CC BY");
+        assertThat(result.source()).isEqualTo(CatalogSource.JAMENDO);
+    }
+
+    @Test
+    void getTrack_throwsNotFoundWhenMissing() {
+        UUID trackId = UUID.randomUUID();
+        when(trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> catalogService.getTrack(trackId))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getHome_returnsFeaturedTracksAlbumsAndGenres() {
+        Track track = sampleTrack(UUID.randomUUID(), "Horizon", "CC BY-SA", "https://creativecommons.org/licenses/by-sa/4.0/");
+        when(trackRepository.findByStatusOrderByCreatedAtDesc(eq(TrackStatus.ACTIVE), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(track)));
+        when(albumRepository.findAll(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(trackRepository.findDistinctGenres(TrackStatus.ACTIVE))
+                .thenReturn(List.of("ambient", "electronic"));
+
+        HomeResponse home = catalogService.getHome(0, 10);
+
+        assertThat(home.featuredTracks().items()).hasSize(1);
+        assertThat(home.genres()).containsExactly("ambient", "electronic");
+    }
+
+    @Test
+    void listTracks_capsPageSizeAtFifty() {
+        when(trackRepository.findByStatusOrderByCreatedAtDesc(eq(TrackStatus.ACTIVE), any(Pageable.class)))
+                .thenAnswer(inv -> {
+                    Pageable p = inv.getArgument(1);
+                    assertThat(p.getPageSize()).isEqualTo(50);
+                    return new PageImpl<Track>(List.of(), p, 0);
+                });
+
+        PagedResponse<TrackDto> response = catalogService.listTracks(null, 0, 500);
+        assertThat(response.size()).isEqualTo(50);
+    }
+
+    @Test
+    void search_rejectsBlankQuery() {
+        assertThatThrownBy(() -> catalogService.search("   ", 0, 20))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private Track sampleTrack(UUID id, String title, String licenseType, String licenseUrl) {
+        Artist artist = new Artist();
+        artist.setId(UUID.randomUUID());
+        artist.setName("Open Artist");
+        artist.setSource(CatalogSource.JAMENDO);
+        artist.setExternalId("artist-1");
+
+        Track track = new Track();
+        track.setId(id);
+        track.setTitle(title);
+        track.setArtist(artist);
+        track.setDurationSec(185);
+        track.setGenre("ambient");
+        track.setStreamUrl("https://example.com/stream.mp3");
+        track.setLicenseType(licenseType);
+        track.setLicenseUrl(licenseUrl);
+        track.setSource(CatalogSource.JAMENDO);
+        track.setExternalId("track-1");
+        track.setStatus(TrackStatus.ACTIVE);
+        return track;
+    }
+}

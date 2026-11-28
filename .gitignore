@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+target/
+.pnpm-store/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Native wrappers (generated/local)
+apps/mobile/android/
+apps/mobile/ios/
+apps/desktop/src-tauri/target/

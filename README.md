@@ -1,0 +1,45 @@
+# Ad-Free Cross-Platform Music App (with Jam)
+
+A free, ad-free, open-licensed music streaming app with guest listening and synchronized **Jam** sessions.
+
+## Legal & Content Policy
+- Only legally streamable open-licensed catalogs (Jamendo, Audius, Internet Archive, Free Music Archive) and direct artist uploads are supported.
+- Every track stores `license_type`, `license_url`, `source`, and `external_id`, and displays artist, source, and license attribution.
+
+## Phase 1: Running Locally (Foundation & Catalog)
+
+### Prerequisites
+- Java 21+ and Maven 3.9+
+- PostgreSQL 16 (via `docker compose up -d` or a local PostgreSQL instance)
+- Node.js 20+ & pnpm 9+ (for frontend packages)
+
+### 1. Configure Environment
+```bash
+cp .env.example .env
+```
+Edit `.env` with your PostgreSQL credentials and optionally set `JAMENDO_ENABLED=true` and `JAMENDO_CLIENT_ID=<your-client-id>` (from https://developer.jamendo.com/).
+
+### 2. Start PostgreSQL
+```bash
+docker compose up -d
+```
+
+### 3. Run the Backend
+```bash
+cd backend
+mvn spring-boot:run
+```
+Flyway automatically applies `V1__init_schema.sql` and `V2__search_indexes.sql`.
+
+### 4. Verify & Test
+- **Unit tests**: `cd backend && mvn test`
+- **Full verification (requires Docker for Testcontainers)**: `cd backend && mvn verify`
+- **Swagger / OpenAPI UI**: http://localhost:8080/swagger-ui.html
+- **Health check**: http://localhost:8080/actuator/health
+- **Catalog endpoints**:
+  - `GET /api/v1/home`
+  - `GET /api/v1/tracks?genre=&page=0&size=20`
+  - `GET /api/v1/tracks/{id}`
+  - `GET /api/v1/search?q=ambient`
+  - `GET /api/v1/artists/{id}`
+  - `GET /api/v1/albums/{id}`

@@ -1,0 +1,80 @@
+package com.musicapp.catalog.repository;
+
+import com.musicapp.catalog.model.CatalogSource;
+import com.musicapp.catalog.model.Track;
+import com.musicapp.catalog.model.TrackStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface TrackRepository extends JpaRepository<Track, UUID> {
+
+    Optional<Track> findBySourceAndExternalId(CatalogSource source, String externalId);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Optional<Track> findByIdAndStatus(UUID id, TrackStatus status);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusOrderByCreatedAtDesc(TrackStatus status, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(TrackStatus status, String genre, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByArtistIdAndStatusOrderByCreatedAtDesc(UUID artistId, TrackStatus status, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByAlbumIdAndStatusOrderByCreatedAtAsc(UUID albumId, TrackStatus status, Pageable pageable);
+
+    @Query("SELECT DISTINCT t.genre FROM Track t WHERE t.status = :status AND t.genre IS NOT NULL ORDER BY t.genre ASC")
+    List<String> findDistinctGenres(@Param("status") TrackStatus status);
+
+    @Query(
+            value = """
+                    SELECT t.* FROM tracks t
+                    JOIN artists ar ON ar.id = t.artist_id
+                    LEFT JOIN albums al ON al.id = t.album_id
+                    WHERE t.status = 'ACTIVE'
+                      AND (
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, ''))
+                          @@ plainto_tsquery('simple', :query)
+                        OR t.title % :query
+                        OR ar.name % :query
+                        OR COALESCE(al.title, '') % :query
+                        OR t.title ILIKE CONCAT('%', :query, '%')
+                        OR ar.name ILIKE CONCAT('%', :query, '%')
+                      )
+                    ORDER BY
+                      GREATEST(
+                        similarity(t.title, :query),
+                        similarity(ar.name, :query),
+                        similarity(COALESCE(al.title, ''), :query)
+                      ) DESC,
+                      t.created_at DESC
+                    """,
+            countQuery = """
+                    SELECT COUNT(*) FROM tracks t
+                    JOIN artists ar ON ar.id = t.artist_id
+                    LEFT JOIN albums al ON al.id = t.album_id
+                    WHERE t.status = 'ACTIVE'
+                      AND (
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, ''))
+                          @@ plainto_tsquery('simple', :query)
+                        OR t.title % :query
+                        OR ar.name % :query
+                        OR COALESCE(al.title, '') % :query
+                        OR t.title ILIKE CONCAT('%', :query, '%')
+                        OR ar.name ILIKE CONCAT('%', :query, '%')
+                      )
+                    """,
+            nativeQuery = true
+    )
+    Page<Track> searchFullText(@Param("query") String query, Pageable pageable);
+}
