@@ -9,6 +9,8 @@ import com.musicapp.catalog.repository.ArtistRepository;
 import com.musicapp.catalog.repository.TrackRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.event.EventListener;
@@ -28,6 +30,7 @@ public class CatalogIngestionService {
     private final ArtistRepository artistRepository;
     private final AlbumRepository albumRepository;
     private final TrackRepository trackRepository;
+    private final boolean runOnStartup;
 
     public CatalogIngestionService(
             List<CatalogSourceImporter> importers,
@@ -35,15 +38,27 @@ public class CatalogIngestionService {
             AlbumRepository albumRepository,
             TrackRepository trackRepository
     ) {
+        this(importers, artistRepository, albumRepository, trackRepository, false);
+    }
+
+    @Autowired
+    public CatalogIngestionService(
+            List<CatalogSourceImporter> importers,
+            ArtistRepository artistRepository,
+            AlbumRepository albumRepository,
+            TrackRepository trackRepository,
+            @Value("${openwave.ingestion.run-on-startup:false}") boolean runOnStartup
+    ) {
         this.importers = importers;
         this.artistRepository = artistRepository;
         this.albumRepository = albumRepository;
         this.trackRepository = trackRepository;
+        this.runOnStartup = runOnStartup;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void ingestOnStartupIfEmpty() {
-        if (trackRepository.count() == 0) {
+        if (runOnStartup || trackRepository.count() == 0) {
             ingestAll(DEFAULT_BATCH_LIMIT);
         }
     }

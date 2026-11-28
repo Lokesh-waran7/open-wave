@@ -45,6 +45,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     private final int maxItems;
     private final int maxTracks;
     private final int rowsPerPage;
+    private final long requestDelayMs;
 
     public InternetArchiveImporter(
             RestClient.Builder restClientBuilder,
@@ -53,7 +54,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int maxItems,
             int rowsPerPage
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, DEFAULT_USER_AGENT);
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, DEFAULT_USER_AGENT, 0L);
     }
 
     public InternetArchiveImporter(
@@ -64,7 +65,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int rowsPerPage,
             String userAgent
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, userAgent);
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, userAgent, 0L);
     }
 
     @Autowired
@@ -75,7 +76,8 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             @Value("${openwave.ingestion.internet-archive.max-items:60}") int maxItems,
             @Value("${openwave.ingestion.internet-archive.max-tracks:300}") int maxTracks,
             @Value("${openwave.ingestion.internet-archive.rows-per-page:50}") int rowsPerPage,
-            @Value("${openwave.ingestion.internet-archive.user-agent:OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)}") String userAgent
+            @Value("${openwave.ingestion.internet-archive.user-agent:OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)}") String userAgent,
+            @Value("${openwave.ingestion.internet-archive.request-delay-ms:100}") long requestDelayMs
     ) {
         String effectiveUserAgent = (userAgent == null || userAgent.isBlank()) ? DEFAULT_USER_AGENT : userAgent;
         this.restClient = restClientBuilder
@@ -87,6 +89,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         this.maxItems = Math.max(1, maxItems);
         this.maxTracks = Math.max(1, maxTracks);
         this.rowsPerPage = Math.max(1, Math.min(rowsPerPage, 100));
+        this.requestDelayMs = Math.max(0L, requestDelayMs);
     }
 
     @Override
@@ -110,11 +113,19 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         Map<String, IngestedTrackData> deduplicated = new LinkedHashMap<>();
 
         List<DiscoveryItem> items = discoverItems();
-        for (DiscoveryItem item : items) {
+        for (int i = 0; i < items.size(); i++) {
             if (deduplicated.size() >= maxTracks) {
                 break;
             }
-            fetchAndMapItem(item, deduplicated, stats);
+            if (i > 0 && requestDelayMs > 0) {
+                try {
+                    Thread.sleep(requestDelayMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            fetchAndMapItem(items.get(i), deduplicated, stats);
         }
 
         log.info(
