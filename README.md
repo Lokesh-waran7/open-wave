@@ -43,3 +43,23 @@ Flyway automatically applies `V1__init_schema.sql` and `V2__search_indexes.sql`.
   - `GET /api/v1/search?q=ambient`
   - `GET /api/v1/artists/{id}`
   - `GET /api/v1/albums/{id}`
+
+## Phase 2: Web Player MVP (Guest Mode)
+
+### Run Backend + Web Together
+1. Start PostgreSQL and the Spring Boot backend (with CORS enabled for `http://localhost:5173` via `CORS_ALLOWED_ORIGINS`):
+   ```powershell
+   Set-Location backend; mvn spring-boot:run
+   ```
+2. In a second terminal, install frontend dependencies and start the Vite dev server:
+   ```powershell
+   corepack pnpm install
+   corepack pnpm --filter @music/web dev
+   ```
+3. Open `http://localhost:5173` in your browser.
+
+### Frontend Checks & Tests
+- Type-check: `corepack pnpm -r typecheck`
+- Build (with PWA manifest & service worker): `corepack pnpm -r build`
+- Unit & component tests (Vitest): `corepack pnpm -r test`
+- E2E smoke test (Playwright): `corepack pnpm --filter @music/web exec playwright test`
