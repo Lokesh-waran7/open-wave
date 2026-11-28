@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlbumCard, TrackRow } from '@music/ui';
 import { useHomeQuery, useTracksQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
+import { formatGenreLabel } from '@music/utils';
 import { apiClient } from '../api';
 
 export function HomePage() {
@@ -57,13 +58,13 @@ export function HomePage() {
               key={genre}
               type="button"
               onClick={() => setSelectedGenre(genre)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium capitalize transition-colors ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                 selectedGenre === genre
                   ? 'bg-emerald-500 text-white'
                   : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
-              {genre}
+              {formatGenreLabel(genre)}
             </button>
           ))}
         </section>
@@ -73,7 +74,7 @@ export function HomePage() {
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">
-            {selectedGenre ? `Genre: ${selectedGenre}` : 'Featured Tracks'}
+            {selectedGenre ? `Genre: ${formatGenreLabel(selectedGenre)}` : 'Featured Tracks'}
           </h2>
           {activeTracks.length > 0 && (
             <button

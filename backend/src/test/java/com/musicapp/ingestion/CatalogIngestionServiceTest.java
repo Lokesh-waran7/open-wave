@@ -100,6 +100,8 @@ class CatalogIngestionServiceTest {
         assertThat(mapped.licenseType()).isEqualTo("CC BY-NC-SA");
         assertThat(mapped.downloadAllowed()).isTrue();
         assertThat(importer.mapTrack(missingLicenseNode)).isNull();
+        assertThat(JamendoImporter.inferCreativeCommonsLabel("https://example.com/custom")).isEqualTo("License");
+        assertThat(JamendoImporter.inferCreativeCommonsLabel("https://creativecommons.org/publicdomain/zero/1.0/")).isEqualTo("CC0");
     }
 
     private IngestedTrackData sampleData(String externalId) {

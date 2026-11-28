@@ -102,3 +102,66 @@ export function formatSourceLabel(source: TrackSource): string {
       return 'Artist Upload';
   }
 }
+
+export function inferLicenseLabel(licenseUrl: string, storedLabel?: string): string {
+  const lower = licenseUrl.toLowerCase();
+  if (lower.includes('/by-nc-nd/') || lower.endsWith('/by-nc-nd')) return 'CC BY-NC-ND';
+  if (lower.includes('/by-nc-sa/') || lower.endsWith('/by-nc-sa')) return 'CC BY-NC-SA';
+  if (lower.includes('/by-nc/') || lower.endsWith('/by-nc')) return 'CC BY-NC';
+  if (lower.includes('/by-nd/') || lower.endsWith('/by-nd')) return 'CC BY-ND';
+  if (lower.includes('/by-sa/') || lower.endsWith('/by-sa')) return 'CC BY-SA';
+  if (lower.includes('/by/') || lower.endsWith('/by')) return 'CC BY';
+  if (lower.includes('/zero/') || lower.includes('/cc0')) return 'CC0';
+  if (storedLabel && storedLabel.trim() !== '' && storedLabel.trim().toLowerCase() !== 'creative commons') {
+    return storedLabel;
+  }
+  return 'License';
+}
+
+const GENRE_DISPLAY_NAMES: Record<string, string> = {
+  alternativehiphop: 'Alternative Hip-Hop',
+  'alternative-hip-hop': 'Alternative Hip-Hop',
+  alternativerock: 'Alternative Rock',
+  'alternative-rock': 'Alternative Rock',
+  chillout: 'Chillout',
+  drumandbass: 'Drum & Bass',
+  'drum-and-bass': 'Drum & Bass',
+  dnb: 'Drum & Bass',
+  edm: 'EDM',
+  hiphop: 'Hip-Hop',
+  'hip-hop': 'Hip-Hop',
+  indiepop: 'Indie Pop',
+  'indie-pop': 'Indie Pop',
+  indierock: 'Indie Rock',
+  'indie-rock': 'Indie Rock',
+  lofi: 'Lo-Fi',
+  'lo-fi': 'Lo-Fi',
+  newage: 'New Age',
+  'new-age': 'New Age',
+  poprock: 'Pop Rock',
+  'pop-rock': 'Pop Rock',
+  postrock: 'Post-Rock',
+  'post-rock': 'Post-Rock',
+  rnb: 'R&B',
+  'r&b': 'R&B',
+  singersongwriter: 'Singer-Songwriter',
+  'singer-songwriter': 'Singer-Songwriter',
+  synthpop: 'Synth-Pop',
+  'synth-pop': 'Synth-Pop',
+  triphop: 'Trip-Hop',
+  'trip-hop': 'Trip-Hop',
+};
+
+export function formatGenreLabel(genre: string): string {
+  const trimmed = genre.trim();
+  if (!trimmed) return '';
+  const key = trimmed.toLowerCase();
+  const mapped = GENRE_DISPLAY_NAMES[key];
+  if (mapped) return mapped;
+
+  return trimmed
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}

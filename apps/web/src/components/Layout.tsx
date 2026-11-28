@@ -95,8 +95,8 @@ export function Layout({ theme, onToggleTheme, children }: LayoutProps) {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className={`flex-1 px-4 py-6 sm:px-6 lg:px-8 ${currentTrack ? 'pb-28' : 'pb-12'}`}>
+      {/* Main Content — generous bottom padding so the fixed MiniPlayer never hides the last item */}
+      <main className={`flex-1 px-4 py-6 sm:px-6 lg:px-8 ${currentTrack ? 'pb-36 sm:pb-32' : 'pb-16'}`}>
         <div className="mx-auto max-w-6xl">{children}</div>
         <footer className="mx-auto mt-12 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6 text-xs text-slate-500 dark:border-slate-800 md:hidden">
           <span>OpenWave · Open-licensed music</span>

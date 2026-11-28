@@ -2,8 +2,9 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MiniPlayer, TrackRow } from '@music/ui';
 import { usePlayerStore } from '@music/player';
-import type { TrackSummary } from '@music/utils';
+import { formatGenreLabel, inferLicenseLabel, type TrackSummary } from '@music/utils';
 import { SettingsPage } from './pages/SettingsPage';
+import { workboxConfig } from './pwaConfig';
 
 const sampleTrack: TrackSummary = {
   id: 'track-1',
@@ -78,5 +79,26 @@ describe('Phase 2 UI components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'light' }));
     expect(onSetTheme).toHaveBeenCalledWith('light');
+  });
+
+  it('maps Creative Commons license URLs and falls back to License', () => {
+    expect(inferLicenseLabel('https://creativecommons.org/licenses/by-nc-sa/4.0/', 'Creative Commons')).toBe('CC BY-NC-SA');
+    expect(inferLicenseLabel('https://creativecommons.org/publicdomain/zero/1.0/')).toBe('CC0');
+    expect(inferLicenseLabel('https://example.com/unknown-license', 'Creative Commons')).toBe('License');
+  });
+
+  it('formats known genre tags and capitalizes unknown tags', () => {
+    expect(formatGenreLabel('alternativehiphop')).toBe('Alternative Hip-Hop');
+    expect(formatGenreLabel('newage')).toBe('New Age');
+    expect(formatGenreLabel('rnb')).toBe('R&B');
+    expect(formatGenreLabel('singersongwriter')).toBe('Singer-Songwriter');
+    expect(formatGenreLabel('chill-ambient_beats')).toBe('Chill Ambient Beats');
+  });
+
+  it('service worker config never caches audio streams or /api/ responses', () => {
+    expect(workboxConfig.runtimeCaching).toEqual([]);
+    const denylist = workboxConfig.navigateFallbackDenylist ?? [];
+    expect(denylist.some((re) => re.test('/api/v1/home'))).toBe(true);
+    expect(denylist.some((re) => re.test('/ws'))).toBe(true);
   });
 });

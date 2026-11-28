@@ -3,7 +3,7 @@ import { ListPlus, Music, Pause, Play } from 'lucide-react';
 import { LicenseBadge } from '@music/ui';
 import { useTrackQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
-import { formatDuration, formatSourceLabel } from '@music/utils';
+import { formatDuration, formatGenreLabel, formatSourceLabel } from '@music/utils';
 import { apiClient } from '../api';
 
 export function TrackPage() {
@@ -50,7 +50,7 @@ export function TrackPage() {
           </p>
           <p className="text-xs text-slate-500">
             Duration: {formatDuration(track.durationSec)}
-            {track.genre ? ` · Genre: ${track.genre}` : ''}
+            {track.genre ? ` · Genre: ${formatGenreLabel(track.genre)}` : ''}
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button

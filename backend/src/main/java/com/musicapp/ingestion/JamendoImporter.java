@@ -129,15 +129,16 @@ public class JamendoImporter implements CatalogSourceImporter {
     }
 
     static String inferCreativeCommonsLabel(String licenseUrl) {
+        if (licenseUrl == null || licenseUrl.isBlank()) return "License";
         String lower = licenseUrl.toLowerCase();
-        if (lower.contains("/by-nc-nd/")) return "CC BY-NC-ND";
-        if (lower.contains("/by-nc-sa/")) return "CC BY-NC-SA";
-        if (lower.contains("/by-nc/")) return "CC BY-NC";
-        if (lower.contains("/by-nd/")) return "CC BY-ND";
-        if (lower.contains("/by-sa/")) return "CC BY-SA";
-        if (lower.contains("/by/")) return "CC BY";
-        if (lower.contains("/zero/")) return "CC0";
-        return "Creative Commons";
+        if (lower.contains("/by-nc-nd/") || lower.endsWith("/by-nc-nd")) return "CC BY-NC-ND";
+        if (lower.contains("/by-nc-sa/") || lower.endsWith("/by-nc-sa")) return "CC BY-NC-SA";
+        if (lower.contains("/by-nc/") || lower.endsWith("/by-nc")) return "CC BY-NC";
+        if (lower.contains("/by-nd/") || lower.endsWith("/by-nd")) return "CC BY-ND";
+        if (lower.contains("/by-sa/") || lower.endsWith("/by-sa")) return "CC BY-SA";
+        if (lower.contains("/by/") || lower.endsWith("/by")) return "CC BY";
+        if (lower.contains("/zero/") || lower.contains("/cc0")) return "CC0";
+        return "License";
     }
 
     private static String text(JsonNode node, String field) {
