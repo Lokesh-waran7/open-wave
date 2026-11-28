@@ -104,6 +104,65 @@ class CatalogIngestionServiceTest {
         assertThat(JamendoImporter.inferCreativeCommonsLabel("https://creativecommons.org/publicdomain/zero/1.0/")).isEqualTo("CC0");
     }
 
+    @Test
+    void ingestAll_runsEnabledImportersSkipsDisabledAndDeduplicatesPerSource() {
+        CatalogSourceImporter disabledAudius = mock(CatalogSourceImporter.class);
+        when(disabledAudius.isEnabled()).thenReturn(false);
+
+        CatalogSourceImporter jamendo = mock(CatalogSourceImporter.class);
+        when(jamendo.isEnabled()).thenReturn(true);
+        when(jamendo.getSource()).thenReturn(CatalogSource.JAMENDO);
+        when(jamendo.fetchTracks(50)).thenReturn(List.of(sampleData("shared-ext")));
+
+        CatalogSourceImporter internetArchive = mock(CatalogSourceImporter.class);
+        when(internetArchive.isEnabled()).thenReturn(true);
+        when(internetArchive.getSource()).thenReturn(CatalogSource.INTERNET_ARCHIVE);
+        when(internetArchive.fetchTracks(50)).thenReturn(List.of(
+                new IngestedTrackData(
+                        CatalogSource.INTERNET_ARCHIVE,
+                        "shared-ext",
+                        "IA Track",
+                        180,
+                        "Tamil",
+                        "https://archive.org/download/item/song.mp3",
+                        128,
+                        "Public Domain",
+                        "https://creativecommons.org/publicdomain/mark/1.0/",
+                        true,
+                        "ia:artist",
+                        "IA Artist",
+                        null,
+                        "item",
+                        "IA Album",
+                        null,
+                        null
+                )
+        ));
+
+        when(trackRepository.findBySourceAndExternalId(CatalogSource.JAMENDO, "shared-ext")).thenReturn(Optional.empty());
+        when(trackRepository.findBySourceAndExternalId(CatalogSource.INTERNET_ARCHIVE, "shared-ext")).thenReturn(Optional.empty());
+        when(artistRepository.findBySourceAndExternalId(any(), any())).thenReturn(Optional.empty());
+        when(albumRepository.findBySourceAndExternalId(any(), any())).thenReturn(Optional.empty());
+        when(artistRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(albumRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(trackRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        CatalogIngestionService service = new CatalogIngestionService(
+                List.of(disabledAudius, jamendo, internetArchive),
+                artistRepository,
+                albumRepository,
+                trackRepository
+        );
+
+        int saved = service.ingestAll(50);
+
+        assertThat(saved).isEqualTo(2);
+        verify(disabledAudius, never()).fetchTracks(anyInt());
+        verify(jamendo).fetchTracks(50);
+        verify(internetArchive).fetchTracks(50);
+        verify(trackRepository, times(2)).save(any(Track.class));
+    }
+
     private IngestedTrackData sampleData(String externalId) {
         return new IngestedTrackData(
                 CatalogSource.JAMENDO,
