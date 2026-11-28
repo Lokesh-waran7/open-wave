@@ -9,7 +9,9 @@ import com.musicapp.catalog.repository.ArtistRepository;
 import com.musicapp.catalog.repository.TrackRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,13 @@ public class CatalogIngestionService {
         this.artistRepository = artistRepository;
         this.albumRepository = albumRepository;
         this.trackRepository = trackRepository;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void ingestOnStartupIfEmpty() {
+        if (trackRepository.count() == 0) {
+            ingestAll(DEFAULT_BATCH_LIMIT);
+        }
     }
 
     @Scheduled(cron = "${app.ingestion.jamendo.cron:0 0 3 * * *}")
