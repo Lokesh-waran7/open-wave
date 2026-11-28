@@ -2,6 +2,7 @@
   "name": "adfree-music-monorepo",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev:web": "pnpm --filter @music/web dev",
     "build:web": "pnpm -r build",
