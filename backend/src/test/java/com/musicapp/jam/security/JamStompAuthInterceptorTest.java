@@ -82,6 +82,6 @@ class JamStompAuthInterceptorTest {
         assertThat(result).isNotNull();
 
         interceptor.onDisconnect(new SessionDisconnectEvent(this, msg, "sess-42", CloseStatus.NORMAL));
-        verify(jamService).leaveJam("K7P2QX", "guest-1");
+        verify(jamService).handleDisconnect("K7P2QX", "guest-1");
     }
 }

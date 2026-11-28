@@ -14,14 +14,19 @@ import com.musicapp.jam.model.*;
 import com.musicapp.jam.repository.JamParticipantRepository;
 import com.musicapp.jam.repository.JamRepository;
 import com.musicapp.jam.security.JamPrincipal;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Service
@@ -29,18 +34,29 @@ public class JamService {
 
     public static final int MAX_PARTICIPANTS = 20;
     public static final int MAX_QUEUE_SIZE = 200;
+    public static final int MAX_SUGGESTIONS = 50;
+    public static final Duration DEFAULT_INACTIVITY_TIMEOUT = Duration.ofHours(2);
     private static final long SCHEDULED_START_LEAD_MS = 400L;
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final int CODE_LENGTH = 6;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final ConcurrentHashMap<String, JamRoom> rooms = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ScheduledFuture<?>> hostGraceTimers = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService graceScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "jam-host-grace");
+        t.setDaemon(true);
+        return t;
+    });
+
     private final JamRepository jamRepository;
     private final JamParticipantRepository participantRepository;
     private final TrackRepository trackRepository;
     private final UserRepository userRepository;
     private final JwtService jwtService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final long hostGraceSeconds;
+    private final Duration inactivityTimeout;
 
     public JamService(
             JamRepository jamRepository,
@@ -50,12 +66,47 @@ public class JamService {
             JwtService jwtService,
             SimpMessagingTemplate messagingTemplate
     ) {
+        this(jamRepository, participantRepository, trackRepository, userRepository, jwtService, messagingTemplate, 60L, DEFAULT_INACTIVITY_TIMEOUT);
+    }
+
+    @Autowired
+    public JamService(
+            JamRepository jamRepository,
+            JamParticipantRepository participantRepository,
+            TrackRepository trackRepository,
+            UserRepository userRepository,
+            JwtService jwtService,
+            SimpMessagingTemplate messagingTemplate,
+            @Value("${openwave.jam.host-grace-seconds:60}") long hostGraceSeconds,
+            @Value("${openwave.jam.inactivity-minutes:120}") long inactivityMinutes
+    ) {
+        this(jamRepository, participantRepository, trackRepository, userRepository, jwtService, messagingTemplate,
+                hostGraceSeconds, Duration.ofMinutes(Math.max(1, inactivityMinutes)));
+    }
+
+    public JamService(
+            JamRepository jamRepository,
+            JamParticipantRepository participantRepository,
+            TrackRepository trackRepository,
+            UserRepository userRepository,
+            JwtService jwtService,
+            SimpMessagingTemplate messagingTemplate,
+            long hostGraceSeconds,
+            Duration inactivityTimeout
+    ) {
         this.jamRepository = jamRepository;
         this.participantRepository = participantRepository;
         this.trackRepository = trackRepository;
         this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.messagingTemplate = messagingTemplate;
+        this.hostGraceSeconds = Math.max(1L, hostGraceSeconds);
+        this.inactivityTimeout = inactivityTimeout;
+    }
+
+    @PreDestroy
+    public void shutdownScheduler() {
+        graceScheduler.shutdownNow();
     }
 
     @Transactional
@@ -147,6 +198,9 @@ public class JamService {
             if (room.ended) {
                 throw new ResourceNotFoundException("Jam has ended: " + code);
             }
+            if (identity.participantId().equals(room.hostId)) {
+                cancelHostGraceTimer(code);
+            }
             if (!room.participants.containsKey(identity.participantId()) && room.participants.size() >= MAX_PARTICIPANTS) {
                 throw new IllegalArgumentException("Jam is full (max " + MAX_PARTICIPANTS + " participants)");
             }
@@ -210,19 +264,139 @@ public class JamService {
 
         room.lock.lock();
         try {
+            if (room.ended) return;
             RoomParticipant removed = room.participants.remove(participantId);
-            if (removed != null) {
-                participantRepository.findById(removed.dbRowId()).ifPresent(entity -> {
-                    entity.setLeftAt(Instant.now());
-                    participantRepository.save(entity);
-                });
-                room.lastActivityAt = Instant.now();
+            if (removed == null) return;
+
+            markParticipantLeft(removed.dbRowId());
+            room.lastActivityAt = Instant.now();
+
+            if (participantId.equals(room.hostId)) {
+                cancelHostGraceTimer(code);
+                if (room.participants.isEmpty()) {
+                    terminateRoomLocked(room, "Host left and no participants remain");
+                    return;
+                }
+                RoomParticipant nextHost = selectNextHost(room);
+                room.hostId = nextHost.participantId();
+                updateHostInDb(room.jamId, nextHost.participantId());
+                room.version += 1;
                 JamStateDto state = room.toStateDto();
-                broadcast(code, new JamEventMessage("jam.participants", state, state.participants(), removed.displayName() + " left"));
+                broadcast(code, new JamEventMessage(
+                        "jam.participants",
+                        state,
+                        state.participants(),
+                        removed.displayName() + " left; " + nextHost.displayName() + " is now host"
+                ));
+                return;
+            }
+
+            JamStateDto state = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.participants", state, state.participants(), removed.displayName() + " left"));
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public void handleDisconnect(String rawCode, String participantId) {
+        String code = normalizeCode(rawCode);
+        JamRoom room = rooms.get(code);
+        if (room == null) return;
+
+        boolean isHost;
+        String hostDisplayName = "Host";
+        room.lock.lock();
+        try {
+            if (room.ended || !room.participants.containsKey(participantId)) {
+                return;
+            }
+            isHost = participantId.equals(room.hostId);
+            if (isHost) {
+                hostDisplayName = room.participants.get(participantId).displayName();
+                JamStateDto state = room.toStateDto();
+                broadcast(code, new JamEventMessage(
+                        "jam.participants",
+                        state,
+                        state.participants(),
+                        hostDisplayName + " disconnected — waiting " + hostGraceSeconds + "s before transferring host"
+                ));
             }
         } finally {
             room.lock.unlock();
         }
+
+        if (!isHost) {
+            leaveJam(code, participantId);
+            return;
+        }
+
+        cancelHostGraceTimer(code);
+        ScheduledFuture<?> future = graceScheduler.schedule(
+                () -> transferHostOnGraceExpiry(code, participantId),
+                hostGraceSeconds,
+                TimeUnit.SECONDS
+        );
+        hostGraceTimers.put(code, future);
+    }
+
+    @Transactional
+    public void transferHostOnGraceExpiry(String rawCode, String expectedOldHostId) {
+        String code = normalizeCode(rawCode);
+        hostGraceTimers.remove(code);
+        JamRoom room = rooms.get(code);
+        if (room == null) return;
+
+        room.lock.lock();
+        try {
+            if (room.ended || !expectedOldHostId.equals(room.hostId)) {
+                return;
+            }
+            RoomParticipant oldHost = room.participants.remove(expectedOldHostId);
+            if (oldHost != null) {
+                markParticipantLeft(oldHost.dbRowId());
+            }
+            if (room.participants.isEmpty()) {
+                terminateRoomLocked(room, "Jam ended after host disconnected");
+                return;
+            }
+            RoomParticipant nextHost = selectNextHost(room);
+            room.hostId = nextHost.participantId();
+            updateHostInDb(room.jamId, nextHost.participantId());
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto state = room.toStateDto();
+            broadcast(code, new JamEventMessage(
+                    "jam.participants",
+                    state,
+                    state.participants(),
+                    "Host transferred to " + nextHost.displayName()
+            ));
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    @Scheduled(fixedDelay = 60_000L)
+    @Transactional
+    public void scheduledExpireInactiveRooms() {
+        expireInactiveRooms(Instant.now());
+    }
+
+    @Transactional
+    public int expireInactiveRooms(Instant now) {
+        int expiredCount = 0;
+        for (JamRoom room : List.copyOf(rooms.values())) {
+            room.lock.lock();
+            try {
+                if (!room.ended && room.lastActivityAt.plus(inactivityTimeout).isBefore(now)) {
+                    terminateRoomLocked(room, "Jam ended due to inactivity");
+                    expiredCount++;
+                }
+            } finally {
+                room.lock.unlock();
+            }
+        }
+        return expiredCount;
     }
 
     public boolean isParticipant(String rawCode, JamPrincipal principal) {
@@ -241,12 +415,33 @@ public class JamService {
         }
     }
 
+    public JamStateDto handleStompJoin(String rawCode, JamPrincipal principal) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            if (!room.participants.containsKey(principal.participantId())) {
+                throw new UnauthorizedException("You are not a participant in Jam " + code);
+            }
+            if (principal.participantId().equals(room.hostId)) {
+                cancelHostGraceTimer(code);
+            }
+            return room.toStateDto();
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
     public JamStateDto getSnapshotForPrincipal(String rawCode, JamPrincipal principal) {
         String code = normalizeCode(rawCode);
         validatePrincipalScope(code, principal);
         JamRoom room = requireActiveRoom(code);
         room.lock.lock();
         try {
+            if (!room.participants.containsKey(principal.participantId())) {
+                throw new UnauthorizedException("You are not a participant in Jam " + code);
+            }
             return room.toStateDto();
         } finally {
             room.lock.unlock();
@@ -340,19 +535,7 @@ public class JamService {
         TrackDto track = trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
                 .map(TrackDto::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
-        return mutatePlayback(rawCode, principal, baseVersion, room -> {
-            if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
-                if (room.queue.size() >= MAX_QUEUE_SIZE) {
-                    throw new IllegalArgumentException("Jam queue is full (max " + MAX_QUEUE_SIZE + " tracks)");
-                }
-                room.queue.add(track);
-            }
-            if (room.currentTrack == null) {
-                room.currentTrack = track;
-                room.positionMs = 0;
-                room.serverTimeMs = System.currentTimeMillis();
-            }
-        }, "jam.state", null);
+        return mutatePlayback(rawCode, principal, baseVersion, room -> addTrackToRoomQueue(room, track), "jam.state", null);
     }
 
     public JamStateDto removeFromQueue(String rawCode, JamPrincipal principal, long baseVersion, UUID trackId) {
@@ -396,6 +579,258 @@ public class JamService {
             room.queue.clear();
             room.queue.addAll(reordered);
         }, "jam.state", null);
+    }
+
+    @Transactional
+    public JamStateDto changeControlMode(String rawCode, JamPrincipal principal, long baseVersion, JamControlMode newMode) {
+        if (newMode == null) {
+            throw new IllegalArgumentException("Control mode is required");
+        }
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            if (baseVersion < room.version) {
+                JamStateDto latest = room.toStateDto();
+                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), null));
+                return latest;
+            }
+            room.controlMode = newMode;
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            jamRepository.findById(room.jamId).ifPresent(entity -> {
+                entity.setControlMode(newMode);
+                jamRepository.save(entity);
+            });
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), "Control mode set to " + newMode));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public JamStateDto suggestTrack(String rawCode, JamPrincipal principal, UUID trackId) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        TrackDto track = trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
+                .map(TrackDto::from)
+                .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            RoomParticipant participant = room.participants.get(principal.participantId());
+            if (participant == null) {
+                throw new UnauthorizedException("You are not a participant in Jam " + code);
+            }
+            if (room.controlMode == JamControlMode.HOST_ONLY && !principal.participantId().equals(room.hostId)) {
+                throw new UnauthorizedException("Suggestions are disabled in HOST_ONLY mode");
+            }
+            if (room.controlMode == JamControlMode.EVERYONE || principal.participantId().equals(room.hostId)) {
+                addTrackToRoomQueue(room, track);
+                room.version += 1;
+                room.lastActivityAt = Instant.now();
+                JamStateDto updated = room.toStateDto();
+                broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), null));
+                return updated;
+            }
+            if (room.suggestions.size() >= MAX_SUGGESTIONS) {
+                throw new IllegalArgumentException("Suggestion queue is full (max " + MAX_SUGGESTIONS + ")");
+            }
+            boolean alreadySuggested = room.suggestions.stream()
+                    .anyMatch(s -> s.track().id().equals(track.id()));
+            if (!alreadySuggested) {
+                room.suggestions.add(new JamSuggestionDto(
+                        UUID.randomUUID(),
+                        track,
+                        participant.participantId(),
+                        participant.displayName(),
+                        Instant.now()
+                ));
+                room.version += 1;
+                room.lastActivityAt = Instant.now();
+            }
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), participant.displayName() + " suggested " + track.title()));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public JamStateDto approveSuggestion(String rawCode, JamPrincipal principal, long baseVersion, UUID suggestionId) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            JamSuggestionDto suggestion = removeSuggestionById(room, suggestionId);
+            if (suggestion == null) {
+                return room.toStateDto();
+            }
+            addTrackToRoomQueue(room, suggestion.track());
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), "Approved " + suggestion.track().title()));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    public JamStateDto rejectSuggestion(String rawCode, JamPrincipal principal, long baseVersion, UUID suggestionId) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            JamSuggestionDto suggestion = removeSuggestionById(room, suggestionId);
+            if (suggestion == null) {
+                return room.toStateDto();
+            }
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), null));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    @Transactional
+    public JamStateDto removeParticipant(String rawCode, JamPrincipal principal, String targetParticipantId) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            if (targetParticipantId == null || targetParticipantId.equals(room.hostId)) {
+                throw new IllegalArgumentException("Host cannot remove themselves");
+            }
+            RoomParticipant removed = room.participants.remove(targetParticipantId);
+            if (removed == null) {
+                return room.toStateDto();
+            }
+            markParticipantLeft(removed.dbRowId());
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage(
+                    "jam.participants",
+                    updated,
+                    updated.participants(),
+                    removed.displayName() + " was removed by host"
+            ));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    @Transactional
+    public void endJam(String rawCode, JamPrincipal principal) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            cancelHostGraceTimer(code);
+            terminateRoomLocked(room, "Jam ended by host");
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    private void terminateRoomLocked(JamRoom room, String reason) {
+        room.ended = true;
+        room.status = JamPlaybackStatus.PAUSED;
+        room.version += 1;
+        Instant now = Instant.now();
+
+        for (RoomParticipant p : room.participants.values()) {
+            markParticipantLeft(p.dbRowId());
+        }
+        jamRepository.findById(room.jamId).ifPresent(entity -> {
+            entity.setStatus(JamStatus.ENDED);
+            entity.setEndedAt(now);
+            jamRepository.save(entity);
+        });
+
+        JamStateDto finalState = room.toStateDto();
+        rooms.remove(room.code);
+        broadcast(room.code, new JamEventMessage("jam.ended", finalState, List.of(), reason));
+    }
+
+    private void markParticipantLeft(UUID dbRowId) {
+        participantRepository.findById(dbRowId).ifPresent(entity -> {
+            if (entity.getLeftAt() == null) {
+                entity.setLeftAt(Instant.now());
+                participantRepository.save(entity);
+            }
+        });
+    }
+
+    private void updateHostInDb(UUID jamId, String newHostId) {
+        jamRepository.findById(jamId).ifPresent(entity -> {
+            entity.setHostId(newHostId);
+            jamRepository.save(entity);
+        });
+    }
+
+    private void cancelHostGraceTimer(String code) {
+        ScheduledFuture<?> existing = hostGraceTimers.remove(code);
+        if (existing != null) {
+            existing.cancel(false);
+        }
+    }
+
+    private static RoomParticipant selectNextHost(JamRoom room) {
+        return room.participants.values().stream()
+                .min(Comparator.comparing(RoomParticipant::joinedAt))
+                .orElseThrow();
+    }
+
+    private static void requireHost(JamRoom room, JamPrincipal principal, String code) {
+        if (!room.participants.containsKey(principal.participantId())) {
+            throw new UnauthorizedException("You are not a participant in Jam " + code);
+        }
+        if (!principal.participantId().equals(room.hostId)) {
+            throw new UnauthorizedException("Only the host can perform this action");
+        }
+    }
+
+    private static void addTrackToRoomQueue(JamRoom room, TrackDto track) {
+        if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
+            if (room.queue.size() >= MAX_QUEUE_SIZE) {
+                throw new IllegalArgumentException("Jam queue is full (max " + MAX_QUEUE_SIZE + " tracks)");
+            }
+            room.queue.add(track);
+        }
+        if (room.currentTrack == null) {
+            room.currentTrack = track;
+            room.positionMs = 0;
+            room.serverTimeMs = System.currentTimeMillis();
+        }
+    }
+
+    private static JamSuggestionDto removeSuggestionById(JamRoom room, UUID suggestionId) {
+        Iterator<JamSuggestionDto> it = room.suggestions.iterator();
+        while (it.hasNext()) {
+            JamSuggestionDto s = it.next();
+            if (s.suggestionId().equals(suggestionId)) {
+                it.remove();
+                return s;
+            }
+        }
+        return null;
     }
 
     private static int indexOfTrack(List<TrackDto> queue, UUID trackId) {
@@ -536,6 +971,7 @@ public class JamService {
         long version = 1;
         TrackDto currentTrack;
         final List<TrackDto> queue = new ArrayList<>();
+        final List<JamSuggestionDto> suggestions = new ArrayList<>();
         JamPlaybackStatus status = JamPlaybackStatus.PAUSED;
         long positionMs = 0;
         long serverTimeMs = System.currentTimeMillis();
@@ -579,7 +1015,8 @@ public class JamService {
                     serverTimeMs,
                     hostId,
                     controlMode,
-                    list
+                    list,
+                    List.copyOf(suggestions)
             );
         }
     }

@@ -74,7 +74,7 @@ public class JamController {
 
     @MessageMapping("/jam.{code}.join")
     public void stompJoin(@DestinationVariable String code, JamPrincipal principal) {
-        JamStateDto state = jamService.getSnapshotForPrincipal(code, principal);
+        JamStateDto state = jamService.handleStompJoin(code, principal);
         messagingTemplate.convertAndSend(
                 "/topic/jam/" + JamService.normalizeCode(code),
                 new JamEventMessage("jam.state", state, state.participants(), null)
@@ -143,6 +143,46 @@ public class JamController {
         if (cmd != null && cmd.orderedTrackIds() != null) {
             jamService.reorderQueue(code, principal, cmd.baseVersion(), cmd.orderedTrackIds());
         }
+    }
+
+    @MessageMapping("/jam.{code}.mode")
+    public void stompChangeMode(@DestinationVariable String code, JamPrincipal principal, JamModeCommand cmd) {
+        if (cmd != null && cmd.controlMode() != null) {
+            jamService.changeControlMode(code, principal, cmd.baseVersion(), cmd.controlMode());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.suggest")
+    public void stompSuggest(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
+        if (cmd != null && cmd.trackId() != null) {
+            jamService.suggestTrack(code, principal, cmd.trackId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.suggest.approve")
+    public void stompApproveSuggestion(@DestinationVariable String code, JamPrincipal principal, JamSuggestionActionCommand cmd) {
+        if (cmd != null && cmd.suggestionId() != null) {
+            jamService.approveSuggestion(code, principal, cmd.baseVersion(), cmd.suggestionId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.suggest.reject")
+    public void stompRejectSuggestion(@DestinationVariable String code, JamPrincipal principal, JamSuggestionActionCommand cmd) {
+        if (cmd != null && cmd.suggestionId() != null) {
+            jamService.rejectSuggestion(code, principal, cmd.baseVersion(), cmd.suggestionId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.kick")
+    public void stompKick(@DestinationVariable String code, JamPrincipal principal, JamKickCommand cmd) {
+        if (cmd != null && cmd.participantId() != null && !cmd.participantId().isBlank()) {
+            jamService.removeParticipant(code, principal, cmd.participantId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.end")
+    public void stompEnd(@DestinationVariable String code, JamPrincipal principal) {
+        jamService.endJam(code, principal);
     }
 
     @MessageMapping("/jam.{code}.ping")

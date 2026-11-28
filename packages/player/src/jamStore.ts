@@ -1,7 +1,7 @@
 import { Client, type IMessage } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { create } from 'zustand';
-import type { JamEventMessage, JamSessionResponse, JamState } from '@music/utils';
+import type { JamControlMode, JamEventMessage, JamSessionResponse, JamState } from '@music/utils';
 import { audioController } from './audioController';
 import {
   computeClockOffsetFromSamples,
@@ -43,6 +43,12 @@ export interface JamStoreState {
   addToQueue: (trackId: string) => void;
   removeFromQueue: (trackId: string) => void;
   reorderQueue: (orderedTrackIds: string[]) => void;
+  setControlMode: (controlMode: JamControlMode) => void;
+  suggestTrack: (trackId: string) => void;
+  approveSuggestion: (suggestionId: string) => void;
+  rejectSuggestion: (suggestionId: string) => void;
+  removeParticipant: (participantId: string) => void;
+  endJam: () => void;
   resyncFromSnapshot: () => void;
   disconnect: () => void;
   setLastNotice: (msg: string | null) => void;
@@ -317,14 +323,24 @@ export const useJamStore = create<JamStoreState>((set, get) => {
             try {
               const event = JSON.parse(frame.body) as JamEventMessage;
               if (event.state) {
-                set({ jamState: event.state });
-                if (event.type === 'jam.end') {
+                const myId = get().participantId;
+                const stillPresent = !myId || event.state.participants.some((p) => p.participantId === myId);
+                if (event.type === 'jam.ended' || event.type === 'jam.end' || !stillPresent) {
                   clearTimers();
                   usePlayerStore.getState().setMode('solo', null);
                   audioController.setPlaybackRate(1.0);
-                  set({ lastNotice: event.message ?? 'Jam ended', connectionStatus: 'disconnected', client: null });
+                  set({
+                    jamState: null,
+                    participantId: null,
+                    displayName: null,
+                    guestToken: null,
+                    lastNotice: event.message ?? (!stillPresent ? 'You were removed from the Jam' : 'Jam ended'),
+                    connectionStatus: 'disconnected',
+                    client: null,
+                  });
                   void stompClient.deactivate();
                 } else {
+                  set({ jamState: event.state });
                   applyJamStateToPlayer(event.state);
                 }
               }
@@ -424,6 +440,56 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         baseVersion: jamState.version,
         orderedTrackIds,
       });
+    },
+
+    setControlMode: (controlMode) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.mode`, {
+        baseVersion: jamState.version,
+        controlMode,
+      });
+    },
+
+    suggestTrack: (trackId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.suggest`, {
+        baseVersion: jamState.version,
+        trackId,
+      });
+    },
+
+    approveSuggestion: (suggestionId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.suggest.approve`, {
+        baseVersion: jamState.version,
+        suggestionId,
+      });
+    },
+
+    rejectSuggestion: (suggestionId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.suggest.reject`, {
+        baseVersion: jamState.version,
+        suggestionId,
+      });
+    },
+
+    removeParticipant: (targetParticipantId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.kick`, {
+        participantId: targetParticipantId,
+      });
+    },
+
+    endJam: () => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.end`, {});
     },
 
     disconnect: () => {

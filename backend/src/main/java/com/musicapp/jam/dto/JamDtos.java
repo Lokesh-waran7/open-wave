@@ -22,6 +22,14 @@ public final class JamDtos {
             Instant joinedAt
     ) {}
 
+    public record JamSuggestionDto(
+            UUID suggestionId,
+            TrackDto track,
+            String suggestedByParticipantId,
+            String suggestedByName,
+            Instant suggestedAt
+    ) {}
+
     public record JamStateDto(
             UUID jamId,
             String code,
@@ -34,7 +42,8 @@ public final class JamDtos {
             long serverTimeMs,
             String hostId,
             JamControlMode controlMode,
-            List<JamParticipantDto> participants
+            List<JamParticipantDto> participants,
+            List<JamSuggestionDto> suggestions
     ) {}
 
     public record CreateJamRequest(
@@ -84,6 +93,20 @@ public final class JamDtos {
             long baseVersion,
             UUID trackId,
             List<UUID> orderedTrackIds
+    ) {}
+
+    public record JamModeCommand(
+            long baseVersion,
+            JamControlMode controlMode
+    ) {}
+
+    public record JamSuggestionActionCommand(
+            long baseVersion,
+            UUID suggestionId
+    ) {}
+
+    public record JamKickCommand(
+            String participantId
     ) {}
 
     public record JamPingMessage(

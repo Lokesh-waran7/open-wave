@@ -100,7 +100,7 @@ public class JamStompAuthInterceptor implements ChannelInterceptor {
         sessionBuckets.remove(sessionId);
         SessionSubscription sub = sessionSubscriptions.remove(sessionId);
         if (sub != null) {
-            jamService.leaveJam(sub.code(), sub.participantId());
+            jamService.handleDisconnect(sub.code(), sub.participantId());
         }
     }
 

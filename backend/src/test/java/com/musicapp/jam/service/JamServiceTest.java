@@ -7,8 +7,10 @@ import com.musicapp.catalog.model.CatalogSource;
 import com.musicapp.catalog.model.Track;
 import com.musicapp.catalog.model.TrackStatus;
 import com.musicapp.catalog.repository.TrackRepository;
+import com.musicapp.common.exception.ResourceNotFoundException;
 import com.musicapp.common.exception.UnauthorizedException;
 import com.musicapp.jam.dto.JamDtos.*;
+import com.musicapp.jam.model.JamControlMode;
 import com.musicapp.jam.model.JamEntity;
 import com.musicapp.jam.model.JamParticipantEntity;
 import com.musicapp.jam.model.JamPlaybackStatus;
@@ -22,6 +24,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -130,6 +134,94 @@ class JamServiceTest {
         assertThatThrownBy(() -> jamService.joinJam(code, null, new JoinJamRequest("Guest 20")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("20");
+    }
+
+    @Test
+    void controlModes_suggestApprovalAndEveryonePermissions() {
+        JamSessionResponse hostSession = jamService.createJam(null, new CreateJamRequest("Host", null, null));
+        String code = hostSession.code();
+        JamPrincipal host = new JamPrincipal(hostSession.participantId(), "Host", true, code);
+        JamSessionResponse guestSession = jamService.joinJam(code, null, new JoinJamRequest("Guest"));
+        JamPrincipal guest = new JamPrincipal(guestSession.participantId(), "Guest", true, code);
+
+        Track t1 = sampleTrack(UUID.randomUUID(), "Suggested Track");
+        Track t2 = sampleTrack(UUID.randomUUID(), "Direct Track");
+        when(trackRepository.findByIdAndStatus(t1.getId(), TrackStatus.ACTIVE)).thenReturn(Optional.of(t1));
+        when(trackRepository.findByIdAndStatus(t2.getId(), TrackStatus.ACTIVE)).thenReturn(Optional.of(t2));
+
+        // Guest cannot change control mode
+        assertThatThrownBy(() -> jamService.changeControlMode(code, guest, 1, JamControlMode.EVERYONE))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // Host switches to SUGGEST mode
+        JamStateDto suggestState = jamService.changeControlMode(code, host, 1, JamControlMode.SUGGEST);
+        assertThat(suggestState.controlMode()).isEqualTo(JamControlMode.SUGGEST);
+
+        // Guest cannot directly add to queue in SUGGEST mode, but can suggest
+        assertThatThrownBy(() -> jamService.addToQueue(code, guest, suggestState.version(), t1.getId()))
+                .isInstanceOf(UnauthorizedException.class);
+
+        JamStateDto withSuggestion = jamService.suggestTrack(code, guest, t1.getId());
+        assertThat(withSuggestion.suggestions()).hasSize(1);
+        assertThat(withSuggestion.queue()).isEmpty();
+
+        // Guest cannot approve own suggestion
+        UUID suggestionId = withSuggestion.suggestions().get(0).suggestionId();
+        assertThatThrownBy(() -> jamService.approveSuggestion(code, guest, withSuggestion.version(), suggestionId))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // Host approves -> moves to queue and sets currentTrack
+        JamStateDto approved = jamService.approveSuggestion(code, host, withSuggestion.version(), suggestionId);
+        assertThat(approved.suggestions()).isEmpty();
+        assertThat(approved.queue()).extracting(t -> t.id()).containsExactly(t1.getId());
+
+        // Host switches to EVERYONE -> guest can add/play directly
+        JamStateDto everyoneState = jamService.changeControlMode(code, host, approved.version(), JamControlMode.EVERYONE);
+        JamStateDto guestAdded = jamService.addToQueue(code, guest, everyoneState.version(), t2.getId());
+        assertThat(guestAdded.queue()).extracting(t -> t.id()).containsExactly(t1.getId(), t2.getId());
+        JamStateDto guestPlayed = jamService.play(code, guest, guestAdded.version(), 1000L);
+        assertThat(guestPlayed.status()).isEqualTo(JamPlaybackStatus.PLAYING);
+    }
+
+    @Test
+    void hostGraceTransfer_removeParticipant_endJam_andInactivityExpiry() {
+        JamService shortGraceService = new JamService(
+                jamRepository, participantRepository, trackRepository, userRepository,
+                jwtService, messagingTemplate, 60L, Duration.ofHours(2)
+        );
+        JamSessionResponse hostSession = shortGraceService.createJam(null, new CreateJamRequest("Host", null, null));
+        String code = hostSession.code();
+        JamPrincipal host = new JamPrincipal(hostSession.participantId(), "Host", true, code);
+
+        JamSessionResponse guest1Session = shortGraceService.joinJam(code, null, new JoinJamRequest("FirstGuest"));
+        JamSessionResponse guest2Session = shortGraceService.joinJam(code, null, new JoinJamRequest("SecondGuest"));
+        JamSessionResponse guest3Session = shortGraceService.joinJam(code, null, new JoinJamRequest("ThirdGuest"));
+        JamPrincipal guest1 = new JamPrincipal(guest1Session.participantId(), "FirstGuest", true, code);
+
+        // Non-host cannot remove participants or end Jam
+        assertThatThrownBy(() -> shortGraceService.removeParticipant(code, guest1, guest3Session.participantId()))
+                .isInstanceOf(UnauthorizedException.class);
+        assertThatThrownBy(() -> shortGraceService.endJam(code, guest1))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // Host removes ThirdGuest
+        JamStateDto afterKick = shortGraceService.removeParticipant(code, host, guest3Session.participantId());
+        assertThat(afterKick.participants()).extracting(p -> p.participantId())
+                .doesNotContain(guest3Session.participantId());
+
+        // Host disconnects and grace expires -> transfers host to longest-present remaining participant (FirstGuest)
+        shortGraceService.handleDisconnect(code, hostSession.participantId());
+        shortGraceService.transferHostOnGraceExpiry(code, hostSession.participantId());
+        JamStateDto afterTransfer = shortGraceService.getSnapshotForPrincipal(code, guest1);
+        assertThat(afterTransfer.hostId()).isEqualTo(guest1Session.participantId());
+
+        // 2-hour inactivity expiry closes the room
+        int expiredNow = shortGraceService.expireInactiveRooms(Instant.now().plus(Duration.ofMinutes(30)));
+        assertThat(expiredNow).isZero();
+        int expiredAfter2h = shortGraceService.expireInactiveRooms(Instant.now().plus(Duration.ofHours(2).plusSeconds(5)));
+        assertThat(expiredAfter2h).isEqualTo(1);
+        assertThatThrownBy(() -> shortGraceService.getPreview(code))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 
     private Track sampleTrack(UUID id, String title) {

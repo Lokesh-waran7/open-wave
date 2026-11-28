@@ -129,8 +129,55 @@ class JamWebSocketIntegrationTestIT {
         assertThat(receivedByGuest.state().currentTrack().title()).isEqualTo("Jam Track");
         assertThat(receivedByGuest.state().version()).isGreaterThanOrEqualTo(2);
 
+        // Host switches to SUGGEST mode -> guest suggests another track -> host approves
+        Track suggestedTrack = new Track();
+        suggestedTrack.setTitle("Suggested Jam Track");
+        suggestedTrack.setArtist(artist);
+        suggestedTrack.setDurationSec(180);
+        suggestedTrack.setStreamUrl("https://cdn.example.com/jam2.mp3");
+        suggestedTrack.setLicenseType("CC BY");
+        suggestedTrack.setLicenseUrl("https://creativecommons.org/licenses/by/4.0/");
+        suggestedTrack.setSource(CatalogSource.JAMENDO);
+        suggestedTrack.setExternalId("jam-it-trk-2");
+        suggestedTrack = trackRepository.save(suggestedTrack);
+
+        hostStomp.send("/app/jam." + hostSession.code() + ".mode",
+                Map.of("baseVersion", receivedByGuest.state().version(), "controlMode", "SUGGEST"));
+        JamEventMessage suggestModeEvent = pollUntil(hostEvents, m -> m.state() != null && m.state().controlMode().name().equals("SUGGEST"));
+        assertThat(suggestModeEvent).isNotNull();
+
+        guestStomp.send("/app/jam." + hostSession.code() + ".suggest",
+                Map.of("baseVersion", suggestModeEvent.state().version(), "trackId", suggestedTrack.getId().toString()));
+        JamEventMessage suggestionAdded = pollUntil(hostEvents, m -> m.state() != null && !m.state().suggestions().isEmpty());
+        assertThat(suggestionAdded).isNotNull();
+
+        var suggestionId = suggestionAdded.state().suggestions().get(0).suggestionId();
+        hostStomp.send("/app/jam." + hostSession.code() + ".suggest.approve",
+                Map.of("baseVersion", suggestionAdded.state().version(), "suggestionId", suggestionId.toString()));
+        JamEventMessage approvedEvent = pollUntil(guestEvents, m -> m.state() != null && m.state().queue().size() == 2);
+        assertThat(approvedEvent).isNotNull();
+
+        // Host ends Jam -> clients receive jam.ended
+        hostStomp.send("/app/jam." + hostSession.code() + ".end", Map.of());
+        JamEventMessage endedEvent = pollUntil(guestEvents, m -> "jam.ended".equals(m.type()));
+        assertThat(endedEvent).isNotNull();
+
         hostStomp.disconnect();
         guestStomp.disconnect();
+    }
+
+    private JamEventMessage pollUntil(
+            BlockingQueue<JamEventMessage> queue,
+            java.util.function.Predicate<JamEventMessage> predicate
+    ) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            JamEventMessage msg = queue.poll(250, TimeUnit.MILLISECONDS);
+            if (msg != null && predicate.test(msg)) {
+                return msg;
+            }
+        }
+        return null;
     }
 
     private StompSession connectAndSubscribe(

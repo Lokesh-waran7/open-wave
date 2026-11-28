@@ -238,6 +238,14 @@ export interface JamParticipant {
   joinedAt: string;
 }
 
+export interface JamSuggestion {
+  suggestionId: string;
+  track: TrackSummary;
+  suggestedByParticipantId: string;
+  suggestedByName: string;
+  suggestedAt: string;
+}
+
 export interface JamState {
   jamId: string;
   code: string;
@@ -251,6 +259,7 @@ export interface JamState {
   hostId: string;
   controlMode: JamControlMode;
   participants: JamParticipant[];
+  suggestions?: JamSuggestion[];
 }
 
 export interface JamSessionResponse {
