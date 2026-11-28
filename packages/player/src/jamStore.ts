@@ -18,6 +18,10 @@ export interface JamStoreState {
 
   connectSession: (session: JamSessionResponse, authToken: string, wsUrl?: string) => void;
   publish: (destination: string, body?: unknown) => void;
+  setTrack: (trackId: string) => void;
+  addToQueue: (trackId: string) => void;
+  removeFromQueue: (trackId: string) => void;
+  reorderQueue: (orderedTrackIds: string[]) => void;
   disconnect: () => void;
   setLastNotice: (msg: string | null) => void;
 }
@@ -178,6 +182,33 @@ export const useJamStore = create<JamStoreState>((set, get) => {
       client.publish({
         destination,
         body: JSON.stringify(body),
+      });
+    },
+
+    setTrack: (trackId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.setTrack`, { baseVersion: jamState.version, trackId });
+    },
+
+    addToQueue: (trackId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.queue.add`, { baseVersion: jamState.version, trackId });
+    },
+
+    removeFromQueue: (trackId) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.queue.remove`, { baseVersion: jamState.version, trackId });
+    },
+
+    reorderQueue: (orderedTrackIds) => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      publish(`/app/jam.${jamState.code}.queue.reorder`, {
+        baseVersion: jamState.version,
+        orderedTrackIds,
       });
     },
 

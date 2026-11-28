@@ -255,6 +255,110 @@ public class JamService {
         }, "jam.state", null);
     }
 
+    public JamStateDto next(String rawCode, JamPrincipal principal, long baseVersion) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            if (room.queue.isEmpty()) return;
+            int idx = room.currentTrack == null
+                    ? -1
+                    : indexOfTrack(room.queue, room.currentTrack.id());
+            int nextIdx = idx + 1;
+            if (nextIdx >= room.queue.size()) {
+                room.status = JamPlaybackStatus.PAUSED;
+                room.positionMs = 0;
+            } else {
+                room.currentTrack = room.queue.get(nextIdx);
+                room.status = JamPlaybackStatus.PLAYING;
+                room.positionMs = 0;
+            }
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    public JamStateDto previous(String rawCode, JamPrincipal principal, long baseVersion) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            if (room.queue.isEmpty()) return;
+            if (room.currentComputedPositionMs() > 3000) {
+                room.positionMs = 0;
+                room.serverTimeMs = System.currentTimeMillis();
+                return;
+            }
+            int idx = room.currentTrack == null
+                    ? 0
+                    : indexOfTrack(room.queue, room.currentTrack.id());
+            int prevIdx = idx > 0 ? idx - 1 : 0;
+            room.currentTrack = room.queue.get(prevIdx);
+            room.status = JamPlaybackStatus.PLAYING;
+            room.positionMs = 0;
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    public JamStateDto addToQueue(String rawCode, JamPrincipal principal, long baseVersion, UUID trackId) {
+        TrackDto track = trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
+                .map(TrackDto::from)
+                .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
+                room.queue.add(track);
+            }
+            if (room.currentTrack == null) {
+                room.currentTrack = track;
+                room.positionMs = 0;
+                room.serverTimeMs = System.currentTimeMillis();
+            }
+        }, "jam.state", null);
+    }
+
+    public JamStateDto removeFromQueue(String rawCode, JamPrincipal principal, long baseVersion, UUID trackId) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            int removedIdx = indexOfTrack(room.queue, trackId);
+            if (removedIdx < 0) return;
+            room.queue.remove(removedIdx);
+            if (room.currentTrack != null && room.currentTrack.id().equals(trackId)) {
+                room.currentTrack = room.queue.isEmpty()
+                        ? null
+                        : room.queue.get(Math.min(removedIdx, room.queue.size() - 1));
+                room.positionMs = 0;
+                room.serverTimeMs = System.currentTimeMillis();
+                if (room.currentTrack == null) {
+                    room.status = JamPlaybackStatus.PAUSED;
+                }
+            }
+        }, "jam.state", null);
+    }
+
+    public JamStateDto reorderQueue(String rawCode, JamPrincipal principal, long baseVersion, List<UUID> orderedTrackIds) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            if (orderedTrackIds == null || orderedTrackIds.isEmpty()) return;
+            Map<UUID, TrackDto> byId = new LinkedHashMap<>();
+            for (TrackDto t : room.queue) {
+                byId.put(t.id(), t);
+            }
+            List<TrackDto> reordered = new ArrayList<>();
+            Set<UUID> seen = new HashSet<>();
+            for (UUID id : orderedTrackIds) {
+                TrackDto t = byId.get(id);
+                if (t != null && seen.add(id)) {
+                    reordered.add(t);
+                }
+            }
+            for (TrackDto t : room.queue) {
+                if (seen.add(t.id())) {
+                    reordered.add(t);
+                }
+            }
+            room.queue.clear();
+            room.queue.addAll(reordered);
+        }, "jam.state", null);
+    }
+
+    private static int indexOfTrack(List<TrackDto> queue, UUID trackId) {
+        for (int i = 0; i < queue.size(); i++) {
+            if (queue.get(i).id().equals(trackId)) return i;
+        }
+        return -1;
+    }
+
     protected JamStateDto mutatePlayback(
             String rawCode,
             JamPrincipal principal,

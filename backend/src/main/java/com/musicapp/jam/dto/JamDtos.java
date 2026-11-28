@@ -79,4 +79,10 @@ public final class JamDtos {
             Long positionMs,
             UUID trackId
     ) {}
+
+    public record JamQueueCommand(
+            long baseVersion,
+            UUID trackId,
+            List<UUID> orderedTrackIds
+    ) {}
 }

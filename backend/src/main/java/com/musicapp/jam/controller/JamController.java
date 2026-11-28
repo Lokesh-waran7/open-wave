@@ -108,4 +108,35 @@ public class JamController {
             jamService.setTrack(code, principal, cmd.baseVersion(), cmd.trackId());
         }
     }
+
+    @MessageMapping("/jam.{code}.next")
+    public void stompNext(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        jamService.next(code, principal, cmd != null ? cmd.baseVersion() : 0);
+    }
+
+    @MessageMapping("/jam.{code}.previous")
+    public void stompPrevious(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        jamService.previous(code, principal, cmd != null ? cmd.baseVersion() : 0);
+    }
+
+    @MessageMapping("/jam.{code}.queue.add")
+    public void stompQueueAdd(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
+        if (cmd != null && cmd.trackId() != null) {
+            jamService.addToQueue(code, principal, cmd.baseVersion(), cmd.trackId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.queue.remove")
+    public void stompQueueRemove(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
+        if (cmd != null && cmd.trackId() != null) {
+            jamService.removeFromQueue(code, principal, cmd.baseVersion(), cmd.trackId());
+        }
+    }
+
+    @MessageMapping("/jam.{code}.queue.reorder")
+    public void stompQueueReorder(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
+        if (cmd != null && cmd.orderedTrackIds() != null) {
+            jamService.reorderQueue(code, principal, cmd.baseVersion(), cmd.orderedTrackIds());
+        }
+    }
 }

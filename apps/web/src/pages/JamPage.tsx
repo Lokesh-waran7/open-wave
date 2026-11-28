@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Crown, LogOut, Pause, Play, Radio, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Crown, ListMusic, LogOut, Pause, Play, Radio, SkipBack, SkipForward, Trash2, Users } from 'lucide-react';
 import { LicenseBadge } from '@music/ui';
 import { ApiClientError, useAuthStore } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
@@ -20,6 +20,9 @@ export function JamPage() {
   const lastNotice = useJamStore((s) => s.lastNotice);
   const connectSession = useJamStore((s) => s.connectSession);
   const disconnect = useJamStore((s) => s.disconnect);
+  const setTrack = useJamStore((s) => s.setTrack);
+  const removeFromQueue = useJamStore((s) => s.removeFromQueue);
+  const reorderQueue = useJamStore((s) => s.reorderQueue);
 
   const [displayName, setDisplayName] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -107,16 +110,107 @@ export function JamPage() {
                 )}
               </div>
               {jamState.currentTrack && (
-                <button
-                  type="button"
-                  onClick={() => usePlayerStore.getState().togglePlay()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
-                >
-                  {jamState.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  <span>{jamState.status === 'PLAYING' ? 'Pause' : 'Play'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => usePlayerStore.getState().previous()}
+                    aria-label="Previous track"
+                    className="rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    <SkipBack className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => usePlayerStore.getState().togglePlay()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
+                  >
+                    {jamState.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    <span>{jamState.status === 'PLAYING' ? 'Pause' : 'Play'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => usePlayerStore.getState().next(false)}
+                    aria-label="Next track"
+                    className="rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                  </button>
+                </div>
               )}
             </div>
+          </section>
+
+          {/* Shared Queue */}
+          <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800 md:col-span-2">
+            <div className="flex items-center gap-2">
+              <ListMusic className="h-5 w-5 text-emerald-500" />
+              <h2 className="text-base font-semibold">Shared Queue ({jamState.queue.length})</h2>
+            </div>
+            {jamState.queue.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-500">Queue is empty. Add tracks from Home or Search.</p>
+            ) : (
+              <div className="mt-3 space-y-1.5">
+                {jamState.queue.map((track, idx) => {
+                  const isCurrent = jamState.currentTrack?.id === track.id;
+                  const move = (delta: -1 | 1) => {
+                    const target = idx + delta;
+                    if (target < 0 || target >= jamState.queue.length) return;
+                    const nextOrder = [...jamState.queue];
+                    const [moved] = nextOrder.splice(idx, 1);
+                    if (!moved) return;
+                    nextOrder.splice(target, 0, moved);
+                    reorderQueue(nextOrder.map((t) => t.id));
+                  };
+                  return (
+                    <div
+                      key={track.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ${
+                        isCurrent
+                          ? 'bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300'
+                          : 'bg-slate-100/70 dark:bg-slate-800/50'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setTrack(track.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <p className="truncate">{track.title}</p>
+                        <p className="truncate text-xs text-slate-500">{track.artistName}</p>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => move(-1)}
+                          aria-label={`Move ${track.title} up`}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === jamState.queue.length - 1}
+                          onClick={() => move(1)}
+                          aria-label={`Move ${track.title} down`}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFromQueue(track.id)}
+                          aria-label={`Remove ${track.title} from Jam queue`}
+                          className="rounded p-1 text-slate-400 hover:text-rose-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Share & QR */}
