@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Crown, LogOut, Radio, Users } from 'lucide-react';
+import { Check, Copy, Crown, LogOut, Pause, Play, Radio, Users } from 'lucide-react';
+import { LicenseBadge } from '@music/ui';
 import { ApiClientError, useAuthStore } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
 import { apiClient } from '../api';
@@ -82,6 +83,42 @@ export function JamPage() {
         </header>
 
         <div className="grid gap-6 md:grid-cols-2">
+          {/* Now Playing in Jam */}
+          <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Now Playing (v{jamState.version} · {jamState.controlMode})
+                </span>
+                {jamState.currentTrack ? (
+                  <>
+                    <h2 className="mt-1 text-xl font-bold">{jamState.currentTrack.title}</h2>
+                    <p className="text-sm text-slate-500">{jamState.currentTrack.artistName}</p>
+                    <div className="mt-1.5">
+                      <LicenseBadge
+                        source={jamState.currentTrack.source}
+                        licenseType={jamState.currentTrack.licenseType}
+                        licenseUrl={jamState.currentTrack.licenseUrl}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-1 text-sm text-slate-500">No track selected yet.</p>
+                )}
+              </div>
+              {jamState.currentTrack && (
+                <button
+                  type="button"
+                  onClick={() => usePlayerStore.getState().togglePlay()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
+                >
+                  {jamState.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  <span>{jamState.status === 'PLAYING' ? 'Pause' : 'Play'}</span>
+                </button>
+              )}
+            </div>
+          </section>
+
           {/* Share & QR */}
           <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
             <h2 className="text-base font-semibold">Invite Friends</h2>

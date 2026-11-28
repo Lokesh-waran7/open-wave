@@ -73,4 +73,10 @@ public final class JamDtos {
             List<JamParticipantDto> participants,
             String message
     ) {}
+
+    public record JamPlaybackCommand(
+            long baseVersion,
+            Long positionMs,
+            UUID trackId
+    ) {}
 }

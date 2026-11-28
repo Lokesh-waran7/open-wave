@@ -215,6 +215,85 @@ public class JamService {
         }
     }
 
+    public JamStateDto play(String rawCode, JamPrincipal principal, long baseVersion, Long positionMs) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            long pos = positionMs != null ? Math.max(0, positionMs) : room.currentComputedPositionMs();
+            room.status = JamPlaybackStatus.PLAYING;
+            room.positionMs = pos;
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    public JamStateDto pause(String rawCode, JamPrincipal principal, long baseVersion, Long positionMs) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            long pos = positionMs != null ? Math.max(0, positionMs) : room.currentComputedPositionMs();
+            room.status = JamPlaybackStatus.PAUSED;
+            room.positionMs = pos;
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    public JamStateDto seek(String rawCode, JamPrincipal principal, long baseVersion, long positionMs) {
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            room.positionMs = Math.max(0, positionMs);
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    public JamStateDto setTrack(String rawCode, JamPrincipal principal, long baseVersion, UUID trackId) {
+        TrackDto track = trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
+                .map(TrackDto::from)
+                .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
+        return mutatePlayback(rawCode, principal, baseVersion, room -> {
+            room.currentTrack = track;
+            if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
+                room.queue.add(track);
+            }
+            room.status = JamPlaybackStatus.PLAYING;
+            room.positionMs = 0;
+            room.serverTimeMs = System.currentTimeMillis();
+        }, "jam.state", null);
+    }
+
+    protected JamStateDto mutatePlayback(
+            String rawCode,
+            JamPrincipal principal,
+            long baseVersion,
+            java.util.function.Consumer<JamRoom> mutator,
+            String eventType,
+            String notice
+    ) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            if (!room.participants.containsKey(principal.participantId())) {
+                throw new UnauthorizedException("You are not a participant in Jam " + code);
+            }
+            if (!canControlPlayback(room, principal.participantId())) {
+                throw new UnauthorizedException("Only the host can control playback in " + room.controlMode + " mode");
+            }
+            if (baseVersion < room.version) {
+                JamStateDto latest = room.toStateDto();
+                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), null));
+                return latest;
+            }
+            mutator.accept(room);
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage(eventType, updated, updated.participants(), notice));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
+    }
+
+    protected boolean canControlPlayback(JamRoom room, String participantId) {
+        return participantId.equals(room.hostId) || room.controlMode == JamControlMode.EVERYONE;
+    }
+
     protected JamRoom requireActiveRoom(String code) {
         JamRoom room = rooms.get(code);
         if (room == null || room.ended) {
@@ -319,6 +398,13 @@ public class JamService {
             this.jamId = jamId;
             this.code = code;
             this.hostId = hostId;
+        }
+
+        long currentComputedPositionMs() {
+            if (status != JamPlaybackStatus.PLAYING) {
+                return positionMs;
+            }
+            return positionMs + Math.max(0, System.currentTimeMillis() - serverTimeMs);
         }
 
         JamStateDto toStateDto() {

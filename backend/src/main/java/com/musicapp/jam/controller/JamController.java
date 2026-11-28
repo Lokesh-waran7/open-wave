@@ -82,4 +82,30 @@ public class JamController {
             jamService.leaveJam(code, principal.participantId());
         }
     }
+
+    @MessageMapping("/jam.{code}.play")
+    public void stompPlay(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        long base = cmd != null ? cmd.baseVersion() : 0;
+        jamService.play(code, principal, base, cmd != null ? cmd.positionMs() : null);
+    }
+
+    @MessageMapping("/jam.{code}.pause")
+    public void stompPause(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        long base = cmd != null ? cmd.baseVersion() : 0;
+        jamService.pause(code, principal, base, cmd != null ? cmd.positionMs() : null);
+    }
+
+    @MessageMapping("/jam.{code}.seek")
+    public void stompSeek(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        long base = cmd != null ? cmd.baseVersion() : 0;
+        long pos = cmd != null && cmd.positionMs() != null ? cmd.positionMs() : 0;
+        jamService.seek(code, principal, base, pos);
+    }
+
+    @MessageMapping("/jam.{code}.setTrack")
+    public void stompSetTrack(@DestinationVariable String code, JamPrincipal principal, JamPlaybackCommand cmd) {
+        if (cmd != null && cmd.trackId() != null) {
+            jamService.setTrack(code, principal, cmd.baseVersion(), cmd.trackId());
+        }
+    }
 }
