@@ -1,6 +1,7 @@
 package com.musicapp.catalog.repository;
 
 import com.musicapp.catalog.model.CatalogSource;
+import com.musicapp.catalog.model.ContentType;
 import com.musicapp.catalog.model.Track;
 import com.musicapp.catalog.model.TrackStatus;
 import org.springframework.data.domain.Page;
@@ -29,14 +30,30 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
     Page<Track> findByStatusOrderByCreatedAtDesc(TrackStatus status, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndContentTypeOrderByCreatedAtDesc(
+            TrackStatus status, ContentType contentType, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(TrackStatus status, String genre, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndContentTypeAndGenreIgnoreCaseOrderByCreatedAtDesc(
+            TrackStatus status, ContentType contentType, String genre, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(TrackStatus status, String language, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndContentTypeAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+            TrackStatus status, ContentType contentType, String language, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByStatusAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
             TrackStatus status, String genre, String language, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndContentTypeAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+            TrackStatus status, ContentType contentType, String genre, String language, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByArtistIdAndStatusOrderByCreatedAtDesc(UUID artistId, TrackStatus status, Pageable pageable);
@@ -47,8 +64,8 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
     @Query("SELECT DISTINCT t.genre FROM Track t WHERE t.status = :status AND t.genre IS NOT NULL ORDER BY t.genre ASC")
     List<String> findDistinctGenres(@Param("status") TrackStatus status);
 
-    @Query("SELECT t.genre, COUNT(t) FROM Track t WHERE t.status = :status AND t.genre IS NOT NULL AND TRIM(t.genre) <> '' GROUP BY t.genre")
-    List<Object[]> findGenreCounts(@Param("status") TrackStatus status);
+    @Query("SELECT t.genre, COUNT(t) FROM Track t WHERE t.status = :status AND t.contentType = :contentType AND t.genre IS NOT NULL AND TRIM(t.genre) <> '' GROUP BY t.genre")
+    List<Object[]> findGenreCounts(@Param("status") TrackStatus status, @Param("contentType") ContentType contentType);
 
     @Query(
             value = """
@@ -57,6 +74,7 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
                       AND (:language = '' OR LOWER(COALESCE(t.language, '')) = LOWER(:language))
+                      AND (:contentType = '' OR t.content_type = :contentType)
                       AND (
                         to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, '') || ' ' || COALESCE(t.language, ''))
                           @@ plainto_tsquery('simple', :query)
@@ -82,6 +100,7 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
                       AND (:language = '' OR LOWER(COALESCE(t.language, '')) = LOWER(:language))
+                      AND (:contentType = '' OR t.content_type = :contentType)
                       AND (
                         to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, '') || ' ' || COALESCE(t.language, ''))
                           @@ plainto_tsquery('simple', :query)
@@ -96,9 +115,13 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     """,
             nativeQuery = true
     )
-    Page<Track> searchFullText(@Param("query") String query, @Param("language") String language, Pageable pageable);
+    Page<Track> searchFullText(
+            @Param("query") String query,
+            @Param("language") String language,
+            @Param("contentType") String contentType,
+            Pageable pageable);
 
     default Page<Track> searchFullText(String query, Pageable pageable) {
-        return searchFullText(query, "", pageable);
+        return searchFullText(query, "", "", pageable);
     }
 }

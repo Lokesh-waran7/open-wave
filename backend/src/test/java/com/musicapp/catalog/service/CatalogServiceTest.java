@@ -70,11 +70,12 @@ class CatalogServiceTest {
     @Test
     void getHome_returnsFeaturedTracksAlbumsAndGenres() {
         Track track = sampleTrack(UUID.randomUUID(), "Horizon", "CC BY-SA", "https://creativecommons.org/licenses/by-sa/4.0/");
-        when(trackRepository.findByStatusOrderByCreatedAtDesc(eq(TrackStatus.ACTIVE), any(Pageable.class)))
+        when(trackRepository.findByStatusAndContentTypeOrderByCreatedAtDesc(
+                eq(TrackStatus.ACTIVE), eq(com.musicapp.catalog.model.ContentType.MUSIC), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(track)));
         when(albumRepository.findAll(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(trackRepository.findGenreCounts(TrackStatus.ACTIVE))
+        when(trackRepository.findGenreCounts(TrackStatus.ACTIVE, com.musicapp.catalog.model.ContentType.MUSIC))
                 .thenReturn(List.of(
                         new Object[]{"tamil", 10L},
                         new Object[]{"Tamil", 5L},
@@ -82,8 +83,8 @@ class CatalogServiceTest {
                         new Object[]{"intro", 20L},
                         new Object[]{"idm", 12L}
                 ));
-        when(trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
-                eq(TrackStatus.ACTIVE), eq("Tamil"), any(Pageable.class)))
+        when(trackRepository.findByStatusAndContentTypeAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                eq(TrackStatus.ACTIVE), eq(com.musicapp.catalog.model.ContentType.MUSIC), eq("Tamil"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         HomeResponse home = catalogService.getHome(0, 10);
@@ -95,9 +96,10 @@ class CatalogServiceTest {
 
     @Test
     void listTracks_capsPageSizeAtFifty() {
-        when(trackRepository.findByStatusOrderByCreatedAtDesc(eq(TrackStatus.ACTIVE), any(Pageable.class)))
+        when(trackRepository.findByStatusAndContentTypeOrderByCreatedAtDesc(
+                eq(TrackStatus.ACTIVE), eq(com.musicapp.catalog.model.ContentType.MUSIC), any(Pageable.class)))
                 .thenAnswer(inv -> {
-                    Pageable p = inv.getArgument(1);
+                    Pageable p = inv.getArgument(2);
                     assertThat(p.getPageSize()).isEqualTo(50);
                     return new PageImpl<Track>(List.of(), p, 0);
                 });

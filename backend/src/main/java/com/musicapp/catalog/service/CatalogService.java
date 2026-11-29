@@ -3,6 +3,7 @@ package com.musicapp.catalog.service;
 import com.musicapp.catalog.dto.*;
 import com.musicapp.catalog.model.Album;
 import com.musicapp.catalog.model.Artist;
+import com.musicapp.catalog.model.ContentType;
 import com.musicapp.catalog.model.Track;
 import com.musicapp.catalog.model.TrackStatus;
 import com.musicapp.catalog.repository.AlbumRepository;
@@ -65,15 +66,16 @@ public class CatalogService {
     public HomeResponse getHome(int page, int size) {
         Pageable pageable = boundedPage(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<TrackDto> featuredTracks = trackRepository
-                .findByStatusOrderByCreatedAtDesc(TrackStatus.ACTIVE, pageable)
+                .findByStatusAndContentTypeOrderByCreatedAtDesc(TrackStatus.ACTIVE, ContentType.MUSIC, pageable)
                 .map(TrackDto::from);
         Page<AlbumDto> newReleases = albumRepository
                 .findAll(boundedPage(page, Math.min(size, 20), Sort.by(Sort.Direction.DESC, "releaseDate")))
                 .map(AlbumDto::from);
-        List<String> genres = computeTopGenres(trackRepository.findGenreCounts(TrackStatus.ACTIVE));
+        List<String> genres = computeTopGenres(trackRepository.findGenreCounts(TrackStatus.ACTIVE, ContentType.MUSIC));
         Page<TrackDto> tamilTracks = trackRepository
-                .findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                .findByStatusAndContentTypeAndLanguageIgnoreCaseOrderByCreatedAtDesc(
                         TrackStatus.ACTIVE,
+                        ContentType.MUSIC,
                         "Tamil",
                         PageRequest.of(0, 20)
                 )
@@ -88,26 +90,46 @@ public class CatalogService {
     }
 
     public PagedResponse<TrackDto> listTracks(String genre, int page, int size) {
-        return listTracks(genre, null, page, size);
+        return listTracks(genre, null, null, page, size);
     }
 
-    @Cacheable(value = "tracks", key = "(#genre != null ? #genre : 'all') + '-' + (#language != null ? #language : 'all') + '-' + #page + '-' + #size")
     public PagedResponse<TrackDto> listTracks(String genre, String language, int page, int size) {
+        return listTracks(genre, language, null, page, size);
+    }
+
+    @Cacheable(value = "tracks", key = "(#genre != null ? #genre : 'all') + '-' + (#language != null ? #language : 'all') + '-' + (#contentType != null ? #contentType : 'MUSIC') + '-' + #page + '-' + #size")
+    public PagedResponse<TrackDto> listTracks(String genre, String language, String contentType, int page, int size) {
         Pageable pageable = boundedPage(page, size, Sort.unsorted());
         boolean hasGenre = genre != null && !genre.isBlank();
         boolean hasLanguage = language != null && !language.isBlank();
+        ContentType ct = parseContentTypeOrDefault(contentType, ContentType.MUSIC);
         Page<Track> result;
-        if (hasGenre && hasLanguage) {
-            result = trackRepository.findByStatusAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
-                    TrackStatus.ACTIVE, genre.trim(), language.trim(), pageable);
-        } else if (hasGenre) {
-            result = trackRepository.findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(
-                    TrackStatus.ACTIVE, genre.trim(), pageable);
-        } else if (hasLanguage) {
-            result = trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
-                    TrackStatus.ACTIVE, language.trim(), pageable);
+        if (ct == null) {
+            if (hasGenre && hasLanguage) {
+                result = trackRepository.findByStatusAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, genre.trim(), language.trim(), pageable);
+            } else if (hasGenre) {
+                result = trackRepository.findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, genre.trim(), pageable);
+            } else if (hasLanguage) {
+                result = trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, language.trim(), pageable);
+            } else {
+                result = trackRepository.findByStatusOrderByCreatedAtDesc(TrackStatus.ACTIVE, pageable);
+            }
         } else {
-            result = trackRepository.findByStatusOrderByCreatedAtDesc(TrackStatus.ACTIVE, pageable);
+            if (hasGenre && hasLanguage) {
+                result = trackRepository.findByStatusAndContentTypeAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, ct, genre.trim(), language.trim(), pageable);
+            } else if (hasGenre) {
+                result = trackRepository.findByStatusAndContentTypeAndGenreIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, ct, genre.trim(), pageable);
+            } else if (hasLanguage) {
+                result = trackRepository.findByStatusAndContentTypeAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE, ct, language.trim(), pageable);
+            } else {
+                result = trackRepository.findByStatusAndContentTypeOrderByCreatedAtDesc(TrackStatus.ACTIVE, ct, pageable);
+            }
         }
         return PagedResponse.from(result.map(TrackDto::from));
     }
@@ -120,18 +142,24 @@ public class CatalogService {
     }
 
     public SearchResponse search(String query, int page, int size) {
-        return search(query, null, page, size);
+        return search(query, null, null, page, size);
     }
 
-    @Cacheable(value = "search", key = "#query.toLowerCase() + '-' + (#language != null ? #language.toLowerCase() : 'all') + '-' + #page + '-' + #size")
     public SearchResponse search(String query, String language, int page, int size) {
+        return search(query, language, null, page, size);
+    }
+
+    @Cacheable(value = "search", key = "#query.toLowerCase() + '-' + (#language != null ? #language.toLowerCase() : 'all') + '-' + (#contentType != null ? #contentType.toUpperCase() : 'ALL') + '-' + #page + '-' + #size")
+    public SearchResponse search(String query, String language, String contentType, int page, int size) {
         String trimmed = query == null ? "" : query.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("Search query 'q' must not be blank");
         }
         String langFilter = (language == null || language.isBlank()) ? "" : language.trim();
+        ContentType ct = parseContentTypeOrDefault(contentType, null);
+        String ctFilter = ct != null ? ct.name() : "";
         Pageable pageable = boundedPage(page, size, Sort.unsorted());
-        Page<TrackDto> tracks = trackRepository.searchFullText(trimmed, langFilter, pageable).map(TrackDto::from);
+        Page<TrackDto> tracks = trackRepository.searchFullText(trimmed, langFilter, ctFilter, pageable).map(TrackDto::from);
         Page<ArtistDto> artists = artistRepository.searchByName(trimmed, pageable).map(ArtistDto::from);
         Page<AlbumDto> albums = albumRepository.searchByTitleOrArtist(trimmed, pageable).map(AlbumDto::from);
 
@@ -206,6 +234,17 @@ public class CatalogService {
             }
         }
         return Set.copyOf(set);
+    }
+
+    private static ContentType parseContentTypeOrDefault(String raw, ContentType defaultValue) {
+        if (raw == null || raw.isBlank()) return defaultValue;
+        String norm = raw.trim().toUpperCase(Locale.ROOT);
+        if ("ALL".equals(norm)) return null;
+        try {
+            return ContentType.valueOf(norm);
+        } catch (IllegalArgumentException ex) {
+            return defaultValue;
+        }
     }
 
     private Pageable boundedPage(int page, int size, Sort sort) {

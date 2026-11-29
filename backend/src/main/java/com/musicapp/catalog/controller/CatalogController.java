@@ -30,14 +30,15 @@ public class CatalogController {
     }
 
     @GetMapping("/tracks")
-    @Operation(summary = "Browse active tracks with optional genre and language filters")
+    @Operation(summary = "Browse active tracks with optional genre, language, and contentType filters")
     public PagedResponse<TrackDto> listTracks(
             @RequestParam(required = false) String genre,
             @RequestParam(required = false) String language,
+            @RequestParam(required = false) String contentType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return catalogService.listTracks(genre, language, page, size);
+        return catalogService.listTracks(genre, language, contentType, page, size);
     }
 
     @GetMapping("/tracks/{id}")
@@ -47,14 +48,15 @@ public class CatalogController {
     }
 
     @GetMapping("/search")
-    @Operation(summary = "Search tracks, artists, and albums with optional language filter")
+    @Operation(summary = "Search tracks, artists, and albums with optional language and contentType filters")
     public SearchResponse search(
             @RequestParam("q") String query,
             @RequestParam(required = false) String language,
+            @RequestParam(required = false) String contentType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return catalogService.search(query, language, page, size);
+        return catalogService.search(query, language, contentType, page, size);
     }
 
     @GetMapping("/artists/{id}")

@@ -1,6 +1,7 @@
 package com.musicapp.catalog.dto;
 
 import com.musicapp.catalog.model.CatalogSource;
+import com.musicapp.catalog.model.ContentType;
 import com.musicapp.catalog.model.Track;
 
 import java.util.UUID;
@@ -16,6 +17,7 @@ public record TrackDto(
         int durationSec,
         String genre,
         String language,
+        ContentType contentType,
         String streamUrl,
         Integer bitrate,
         String licenseType,
@@ -44,7 +46,7 @@ public record TrackDto(
     ) {
         this(
                 id, title, artistId, artistName, albumId, albumTitle, coverUrl,
-                durationSec, genre, null, streamUrl, bitrate, licenseType, licenseUrl,
+                durationSec, genre, null, ContentType.MUSIC, streamUrl, bitrate, licenseType, licenseUrl,
                 source, externalId, downloadAllowed
         );
     }
@@ -61,6 +63,7 @@ public record TrackDto(
                 track.getDurationSec(),
                 track.getGenre(),
                 track.getLanguage(),
+                track.getContentType(),
                 track.getStreamUrl(),
                 track.getBitrate(),
                 track.getLicenseType(),

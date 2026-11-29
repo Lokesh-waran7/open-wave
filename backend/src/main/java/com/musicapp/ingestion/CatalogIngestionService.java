@@ -153,6 +153,7 @@ public class CatalogIngestionService {
             track.setTitle(item.title());
             track.setArtist(artist);
             track.setAlbum(album);
+            track.setContentType(item.contentType() != null ? item.contentType() : com.musicapp.catalog.model.ContentType.MUSIC);
             track.setDurationSec(item.durationSec());
             track.setGenre(item.genre());
             track.setLanguage(item.language());

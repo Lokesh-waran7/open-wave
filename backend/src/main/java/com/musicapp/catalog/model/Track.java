@@ -56,6 +56,10 @@ public class Track {
     @Column(nullable = false, length = 32)
     private TrackStatus status = TrackStatus.ACTIVE;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "content_type", nullable = false, length = 32)
+    private ContentType contentType = ContentType.MUSIC;
+
     @Column(name = "download_allowed", nullable = false)
     private boolean downloadAllowed;
 
@@ -108,6 +112,8 @@ public class Track {
     public void setExternalId(String externalId) { this.externalId = externalId; }
     public TrackStatus getStatus() { return status; }
     public void setStatus(TrackStatus status) { this.status = status; }
+    public ContentType getContentType() { return contentType; }
+    public void setContentType(ContentType contentType) { this.contentType = contentType; }
     public boolean isDownloadAllowed() { return downloadAllowed; }
     public void setDownloadAllowed(boolean downloadAllowed) { this.downloadAllowed = downloadAllowed; }
     public Instant getCreatedAt() { return createdAt; }
