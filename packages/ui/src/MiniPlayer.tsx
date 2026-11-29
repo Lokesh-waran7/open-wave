@@ -30,7 +30,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
     <div
       role="region"
       aria-label="Mini player"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95"
+      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 md:bottom-0"
     >
       <div className="h-1 w-full bg-slate-200 dark:bg-slate-800">
         <div
@@ -51,7 +51,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
           onClick={onExpand}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-200 dark:bg-slate-800">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-900">
             {currentTrack.coverUrl ? (
               <img src={currentTrack.coverUrl} alt={currentTrack.title} className="h-full w-full object-cover" />
             ) : (
@@ -62,7 +62,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
               {currentTrack.title}
             </p>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+            <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-slate-600 dark:text-slate-400">
               <span className="truncate">{currentTrack.artistName}</span>
               <span aria-hidden="true">·</span>
               <LicenseBadge

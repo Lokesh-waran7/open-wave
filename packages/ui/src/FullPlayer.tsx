@@ -61,7 +61,7 @@ export function FullPlayer({ open, onClose, onSelectArtist }: FullPlayerProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Full screen player"
-      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className="fixed inset-0 z-50 flex flex-col overflow-y-auto overflow-x-hidden bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <button
