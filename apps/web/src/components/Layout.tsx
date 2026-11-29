@@ -44,7 +44,7 @@ export function Layout({
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
       {/* Desktop / Tablet Sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950 md:flex">
         <div>
@@ -122,52 +122,16 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Mobile Top Header */}
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-950 md:hidden">
+      {/* Mobile Top Header — logo only */}
+      <header className="flex items-center border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-950 md:hidden">
         <Link to="/" className="flex items-center gap-2 font-bold">
           <Radio className="h-5 w-5 text-emerald-500" />
           <span>OpenWave</span>
         </Link>
-        <div className="flex items-center gap-1.5">
-          <Link to="/search" aria-label="Search" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
-            <Search className="h-5 w-5" />
-          </Link>
-          <Link to="/library" aria-label="Library" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
-            <Library className="h-5 w-5" />
-          </Link>
-          <Link to="/jam" aria-label="Jam" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
-            <Radio className="h-5 w-5" />
-          </Link>
-          <Link to="/settings" aria-label="Settings" className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">
-            <Settings className="h-5 w-5" />
-          </Link>
-          {user ? (
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              aria-label="Log out"
-              className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <LogOut className="h-5 w-5" />
-            </button>
-          ) : (
-            <Link to="/login" aria-label="Log in" className="rounded-lg p-2 text-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800">
-              <LogIn className="h-5 w-5" />
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label="Toggle theme"
-            className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            {theme === 'dark' ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
-          </button>
-        </div>
       </header>
 
-      {/* Main Content — generous bottom padding so the fixed MiniPlayer never hides the last item */}
-      <main className={`flex-1 px-4 py-6 sm:px-6 lg:px-8 ${currentTrack ? 'pb-36 sm:pb-32' : 'pb-16'}`}>
+      {/* Main Content — generous bottom padding so the fixed MiniPlayer and mobile tab bar never hide the last item */}
+      <main className={`min-w-0 flex-1 overflow-x-hidden px-4 py-5 sm:px-6 lg:px-8 ${currentTrack ? 'pb-40 md:pb-32' : 'pb-24 md:pb-16'}`}>
         <div className="mx-auto max-w-6xl">
           {jamState && (
             <Link
@@ -217,6 +181,37 @@ export function Layout({
       </main>
 
       <MiniPlayer onExpand={() => setFullPlayerOpen(true)} />
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 md:hidden"
+      >
+        {[
+          { to: '/', label: 'Home', icon: Home, end: true },
+          { to: '/search', label: 'Search', icon: Search, end: false },
+          { to: '/library', label: 'Library', icon: Library, end: false },
+          { to: '/jam', label: 'Jam', icon: Radio, end: false },
+          { to: '/settings', label: 'Settings', icon: Settings, end: false },
+        ].map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              `flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                isActive
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`
+            }
+          >
+            <Icon className="h-5 w-5" />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
       <FullPlayer
         open={fullPlayerOpen}
         onClose={() => setFullPlayerOpen(false)}
