@@ -15,6 +15,7 @@ interface SearchPageProps {
 export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
   const [input, setInput] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [language, setLanguage] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
   const { isTrackLiked, toggleLike } = useLibraryActions();
 
@@ -23,7 +24,7 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
     return () => clearTimeout(timer);
   }, [input]);
 
-  const searchQuery = useSearchQuery(debounced, 0, 20, apiClient);
+  const searchQuery = useSearchQuery(debounced, 0, 20, apiClient, language);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
   const setQueueAndPlay = usePlayerStore((s) => s.setQueueAndPlay);
@@ -48,6 +49,30 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
             aria-label="Search music"
             className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900"
           />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setLanguage(undefined)}
+            className={`rounded-full px-3 py-1 text-xs font-medium ${
+              !language
+                ? 'bg-emerald-500 text-white'
+                : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            All Languages
+          </button>
+          <button
+            type="button"
+            onClick={() => setLanguage(language === 'Tamil' ? undefined : 'Tamil')}
+            className={`rounded-full px-3 py-1 text-xs font-medium ${
+              language === 'Tamil'
+                ? 'bg-emerald-500 text-white'
+                : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Tamil
+          </button>
         </div>
       </div>
 

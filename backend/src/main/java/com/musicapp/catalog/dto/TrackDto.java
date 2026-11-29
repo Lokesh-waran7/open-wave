@@ -15,6 +15,7 @@ public record TrackDto(
         String coverUrl,
         int durationSec,
         String genre,
+        String language,
         String streamUrl,
         Integer bitrate,
         String licenseType,
@@ -23,6 +24,31 @@ public record TrackDto(
         String externalId,
         boolean downloadAllowed
 ) {
+    public TrackDto(
+            UUID id,
+            String title,
+            UUID artistId,
+            String artistName,
+            UUID albumId,
+            String albumTitle,
+            String coverUrl,
+            int durationSec,
+            String genre,
+            String streamUrl,
+            Integer bitrate,
+            String licenseType,
+            String licenseUrl,
+            CatalogSource source,
+            String externalId,
+            boolean downloadAllowed
+    ) {
+        this(
+                id, title, artistId, artistName, albumId, albumTitle, coverUrl,
+                durationSec, genre, null, streamUrl, bitrate, licenseType, licenseUrl,
+                source, externalId, downloadAllowed
+        );
+    }
+
     public static TrackDto from(Track track) {
         return new TrackDto(
                 track.getId(),
@@ -34,6 +60,7 @@ public record TrackDto(
                 track.getAlbum() != null ? track.getAlbum().getCoverUrl() : null,
                 track.getDurationSec(),
                 track.getGenre(),
+                track.getLanguage(),
                 track.getStreamUrl(),
                 track.getBitrate(),
                 track.getLicenseType(),

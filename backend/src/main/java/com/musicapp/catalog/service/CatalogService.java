@@ -51,20 +51,44 @@ public class CatalogService {
                 .findAll(boundedPage(page, Math.min(size, 20), Sort.by(Sort.Direction.DESC, "releaseDate")))
                 .map(AlbumDto::from);
         List<String> genres = trackRepository.findDistinctGenres(TrackStatus.ACTIVE);
+        Page<TrackDto> tamilTracks = trackRepository
+                .findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                        TrackStatus.ACTIVE,
+                        "Tamil",
+                        PageRequest.of(0, 20)
+                )
+                .map(TrackDto::from);
 
         return new HomeResponse(
                 PagedResponse.from(featuredTracks),
                 PagedResponse.from(newReleases),
-                genres
+                genres,
+                PagedResponse.from(tamilTracks)
         );
     }
 
-    @Cacheable(value = "tracks", key = "(#genre != null ? #genre : 'all') + '-' + #page + '-' + #size")
     public PagedResponse<TrackDto> listTracks(String genre, int page, int size) {
+        return listTracks(genre, null, page, size);
+    }
+
+    @Cacheable(value = "tracks", key = "(#genre != null ? #genre : 'all') + '-' + (#language != null ? #language : 'all') + '-' + #page + '-' + #size")
+    public PagedResponse<TrackDto> listTracks(String genre, String language, int page, int size) {
         Pageable pageable = boundedPage(page, size, Sort.unsorted());
-        Page<Track> result = (genre != null && !genre.isBlank())
-                ? trackRepository.findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(TrackStatus.ACTIVE, genre.trim(), pageable)
-                : trackRepository.findByStatusOrderByCreatedAtDesc(TrackStatus.ACTIVE, pageable);
+        boolean hasGenre = genre != null && !genre.isBlank();
+        boolean hasLanguage = language != null && !language.isBlank();
+        Page<Track> result;
+        if (hasGenre && hasLanguage) {
+            result = trackRepository.findByStatusAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                    TrackStatus.ACTIVE, genre.trim(), language.trim(), pageable);
+        } else if (hasGenre) {
+            result = trackRepository.findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(
+                    TrackStatus.ACTIVE, genre.trim(), pageable);
+        } else if (hasLanguage) {
+            result = trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                    TrackStatus.ACTIVE, language.trim(), pageable);
+        } else {
+            result = trackRepository.findByStatusOrderByCreatedAtDesc(TrackStatus.ACTIVE, pageable);
+        }
         return PagedResponse.from(result.map(TrackDto::from));
     }
 
@@ -75,14 +99,19 @@ public class CatalogService {
         return TrackDto.from(track);
     }
 
-    @Cacheable(value = "search", key = "#query.toLowerCase() + '-' + #page + '-' + #size")
     public SearchResponse search(String query, int page, int size) {
+        return search(query, null, page, size);
+    }
+
+    @Cacheable(value = "search", key = "#query.toLowerCase() + '-' + (#language != null ? #language.toLowerCase() : 'all') + '-' + #page + '-' + #size")
+    public SearchResponse search(String query, String language, int page, int size) {
         String trimmed = query == null ? "" : query.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("Search query 'q' must not be blank");
         }
+        String langFilter = (language == null || language.isBlank()) ? "" : language.trim();
         Pageable pageable = boundedPage(page, size, Sort.unsorted());
-        Page<TrackDto> tracks = trackRepository.searchFullText(trimmed, pageable).map(TrackDto::from);
+        Page<TrackDto> tracks = trackRepository.searchFullText(trimmed, langFilter, pageable).map(TrackDto::from);
         Page<ArtistDto> artists = artistRepository.searchByName(trimmed, pageable).map(ArtistDto::from);
         Page<AlbumDto> albums = albumRepository.searchByTitleOrArtist(trimmed, pageable).map(AlbumDto::from);
 

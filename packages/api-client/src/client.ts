@@ -56,9 +56,10 @@ export class MusicApiClient {
     return this.request<HomeResponse>(`/home?page=${page}&size=${size}`);
   }
 
-  async listTracks(params: { genre?: string; page?: number; size?: number } = {}): Promise<PagedResponse<TrackSummary>> {
+  async listTracks(params: { genre?: string; language?: string; page?: number; size?: number } = {}): Promise<PagedResponse<TrackSummary>> {
     const search = new URLSearchParams();
     if (params.genre) search.set('genre', params.genre);
+    if (params.language) search.set('language', params.language);
     search.set('page', String(params.page ?? 0));
     search.set('size', String(params.size ?? 20));
     return this.request<PagedResponse<TrackSummary>>(`/tracks?${search.toString()}`);
@@ -68,12 +69,13 @@ export class MusicApiClient {
     return this.request<TrackSummary>(`/tracks/${encodeURIComponent(id)}`);
   }
 
-  async search(query: string, page = 0, size = 20): Promise<SearchResponse> {
+  async search(query: string, page = 0, size = 20, language?: string): Promise<SearchResponse> {
     const params = new URLSearchParams({
       q: query,
       page: String(page),
       size: String(size),
     });
+    if (language) params.set('language', language);
     return this.request<SearchResponse>(`/search?${params.toString()}`);
   }
 

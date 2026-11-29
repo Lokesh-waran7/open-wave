@@ -13,12 +13,13 @@ interface HomePageProps {
 
 export function HomePage({ onAddToPlaylist }: HomePageProps) {
   const [selectedGenre, setSelectedGenre] = useState<string | undefined>(undefined);
+  const [selectedLanguage, setSelectedLanguage] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
   const { isTrackLiked, toggleLike } = useLibraryActions();
 
   const homeQuery = useHomeQuery(0, 20, apiClient);
   const genreTracksQuery = useTracksQuery(
-    { genre: selectedGenre, page: 0, size: 20 },
+    { genre: selectedGenre, language: selectedLanguage, page: 0, size: 20 },
     apiClient,
   );
 
@@ -28,12 +29,13 @@ export function HomePage({ onAddToPlaylist }: HomePageProps) {
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
 
-  const activeTracks = selectedGenre
+  const isFiltered = Boolean(selectedGenre || selectedLanguage);
+  const activeTracks = isFiltered
     ? genreTracksQuery.data?.items ?? []
     : homeQuery.data?.featuredTracks.items ?? [];
 
-  const isLoading = selectedGenre ? genreTracksQuery.isLoading : homeQuery.isLoading;
-  const error = selectedGenre ? genreTracksQuery.error : homeQuery.error;
+  const isLoading = isFiltered ? genreTracksQuery.isLoading : homeQuery.isLoading;
+  const error = isFiltered ? genreTracksQuery.error : homeQuery.error;
 
   return (
     <div className="space-y-8">
@@ -45,25 +47,39 @@ export function HomePage({ onAddToPlaylist }: HomePageProps) {
         </p>
       </section>
 
-      {/* Genre Filters */}
-      {homeQuery.data && homeQuery.data.genres.length > 0 && (
+      {/* Genre & Language Filters */}
+      {homeQuery.data && (homeQuery.data.genres.length > 0 || (homeQuery.data.tamilTracks?.items.length ?? 0) > 0) && (
         <section aria-label="Genres" className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setSelectedGenre(undefined)}
+            onClick={() => {
+              setSelectedGenre(undefined);
+              setSelectedLanguage(undefined);
+            }}
             className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              !selectedGenre
+              !selectedGenre && !selectedLanguage
                 ? 'bg-emerald-500 text-white'
                 : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
             }`}
           >
             All
           </button>
+          <button
+            type="button"
+            onClick={() => setSelectedLanguage(selectedLanguage === 'Tamil' ? undefined : 'Tamil')}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              selectedLanguage === 'Tamil'
+                ? 'bg-emerald-500 text-white'
+                : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Tamil
+          </button>
           {homeQuery.data.genres.map((genre) => (
             <button
               key={genre}
               type="button"
-              onClick={() => setSelectedGenre(genre)}
+              onClick={() => setSelectedGenre(selectedGenre === genre ? undefined : genre)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                 selectedGenre === genre
                   ? 'bg-emerald-500 text-white'
@@ -76,11 +92,55 @@ export function HomePage({ onAddToPlaylist }: HomePageProps) {
         </section>
       )}
 
+      {/* Tamil Row */}
+      {!isFiltered && (homeQuery.data?.tamilTracks?.items.length ?? 0) > 0 && (
+        <section aria-label="Tamil">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-lg font-bold">Tamil</h2>
+            <button
+              type="button"
+              onClick={() => setQueueAndPlay(homeQuery.data!.tamilTracks!.items, 0)}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600"
+            >
+              Play Tamil
+            </button>
+          </div>
+          <div className="space-y-1">
+            {homeQuery.data!.tamilTracks!.items.slice(0, 8).map((track, idx) => {
+              const isCurrent = currentTrack?.id === track.id;
+              return (
+                <TrackRow
+                  key={`tamil-${track.id}`}
+                  track={track}
+                  isCurrent={isCurrent}
+                  isPlaying={isCurrent && (status === 'playing' || status === 'loading')}
+                  isLiked={isTrackLiked(track.id)}
+                  onPlay={() =>
+                    isCurrent ? togglePlay() : setQueueAndPlay(homeQuery.data!.tamilTracks!.items, idx)
+                  }
+                  onToggleLike={() => void toggleLike(track)}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onAddToQueue={addToQueue}
+                  onSelectArtist={(artistId) => navigate(`/artists/${artistId}`)}
+                  onSelectTrack={(trackId) => navigate(`/tracks/${trackId}`)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Tracks */}
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">
-            {selectedGenre ? `Genre: ${formatGenreLabel(selectedGenre)}` : 'Featured Tracks'}
+            {selectedLanguage && selectedGenre
+              ? `${selectedLanguage} · ${formatGenreLabel(selectedGenre)}`
+              : selectedLanguage
+                ? `${selectedLanguage} Tracks`
+                : selectedGenre
+                  ? `Genre: ${formatGenreLabel(selectedGenre)}`
+                  : 'Featured Tracks'}
           </h2>
           {activeTracks.length > 0 && (
             <button

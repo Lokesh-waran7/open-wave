@@ -32,6 +32,13 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
     Page<Track> findByStatusAndGenreIgnoreCaseOrderByCreatedAtDesc(TrackStatus status, String genre, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(TrackStatus status, String language, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
+    Page<Track> findByStatusAndGenreIgnoreCaseAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+            TrackStatus status, String genre, String language, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"artist", "album"})
     Page<Track> findByArtistIdAndStatusOrderByCreatedAtDesc(UUID artistId, TrackStatus status, Pageable pageable);
 
     @EntityGraph(attributePaths = {"artist", "album"})
@@ -46,8 +53,9 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     JOIN artists ar ON ar.id = t.artist_id
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
+                      AND (:language = '' OR LOWER(COALESCE(t.language, '')) = LOWER(:language))
                       AND (
-                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, ''))
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, '') || ' ' || COALESCE(t.language, ''))
                           @@ plainto_tsquery('simple', :query)
                         OR t.title % :query
                         OR ar.name % :query
@@ -55,6 +63,7 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                         OR t.title ILIKE CONCAT('%', :query, '%')
                         OR ar.name ILIKE CONCAT('%', :query, '%')
                         OR COALESCE(t.genre, '') ILIKE CONCAT('%', :query, '%')
+                        OR COALESCE(t.language, '') ILIKE CONCAT('%', :query, '%')
                       )
                     ORDER BY
                       GREATEST(
@@ -69,8 +78,9 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                     JOIN artists ar ON ar.id = t.artist_id
                     LEFT JOIN albums al ON al.id = t.album_id
                     WHERE t.status = 'ACTIVE'
+                      AND (:language = '' OR LOWER(COALESCE(t.language, '')) = LOWER(:language))
                       AND (
-                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, ''))
+                        to_tsvector('simple', t.title || ' ' || ar.name || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(t.genre, '') || ' ' || COALESCE(t.language, ''))
                           @@ plainto_tsquery('simple', :query)
                         OR t.title % :query
                         OR ar.name % :query
@@ -78,9 +88,14 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
                         OR t.title ILIKE CONCAT('%', :query, '%')
                         OR ar.name ILIKE CONCAT('%', :query, '%')
                         OR COALESCE(t.genre, '') ILIKE CONCAT('%', :query, '%')
+                        OR COALESCE(t.language, '') ILIKE CONCAT('%', :query, '%')
                       )
                     """,
             nativeQuery = true
     )
-    Page<Track> searchFullText(@Param("query") String query, Pageable pageable);
+    Page<Track> searchFullText(@Param("query") String query, @Param("language") String language, Pageable pageable);
+
+    default Page<Track> searchFullText(String query, Pageable pageable) {
+        return searchFullText(query, "", pageable);
+    }
 }

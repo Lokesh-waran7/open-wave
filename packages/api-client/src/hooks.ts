@@ -27,11 +27,11 @@ export function useHomeQuery(
 }
 
 export function useTracksQuery(
-  params: { genre?: string; page?: number; size?: number } = {},
+  params: { genre?: string; language?: string; page?: number; size?: number } = {},
   client: MusicApiClient = defaultApiClient,
 ): UseQueryResult<PagedResponse<TrackSummary>> {
   return useQuery({
-    queryKey: ['tracks', params.genre ?? 'all', params.page ?? 0, params.size ?? 20],
+    queryKey: ['tracks', params.genre ?? 'all', params.language ?? 'all', params.page ?? 0, params.size ?? 20],
     queryFn: () => client.listTracks(params),
     staleTime: 60_000,
   });
@@ -54,11 +54,12 @@ export function useSearchQuery(
   page = 0,
   size = 20,
   client: MusicApiClient = defaultApiClient,
+  language?: string,
 ): UseQueryResult<SearchResponse> {
   const trimmed = query.trim();
   return useQuery({
-    queryKey: ['search', trimmed, page, size],
-    queryFn: () => client.search(trimmed, page, size),
+    queryKey: ['search', trimmed, language ?? 'all', page, size],
+    queryFn: () => client.search(trimmed, page, size, language),
     enabled: trimmed.length > 0,
     staleTime: 30_000,
   });

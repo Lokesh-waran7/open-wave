@@ -28,6 +28,9 @@ public class Track {
     @Column(length = 120)
     private String genre;
 
+    @Column(length = 64)
+    private String language;
+
     @Column(name = "stream_url")
     private String streamUrl;
 
@@ -87,6 +90,8 @@ public class Track {
     public void setDurationSec(int durationSec) { this.durationSec = durationSec; }
     public String getGenre() { return genre; }
     public void setGenre(String genre) { this.genre = genre; }
+    public String getLanguage() { return language; }
+    public void setLanguage(String language) { this.language = language; }
     public String getStreamUrl() { return streamUrl; }
     public void setStreamUrl(String streamUrl) { this.streamUrl = streamUrl; }
     public String getStorageKey() { return storageKey; }

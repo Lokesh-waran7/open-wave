@@ -10,6 +10,7 @@ export interface TrackSummary {
   coverUrl: string | null;
   durationSec: number;
   genre: string | null;
+  language?: string | null;
   streamUrl: string;
   bitrate: number | null;
   licenseType: string;
@@ -52,6 +53,7 @@ export interface HomeResponse {
   featuredTracks: PagedResponse<TrackSummary>;
   newReleases: PagedResponse<AlbumSummary>;
   genres: string[];
+  tamilTracks?: PagedResponse<TrackSummary>;
 }
 
 export interface SearchResponse {
