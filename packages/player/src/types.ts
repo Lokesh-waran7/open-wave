@@ -15,6 +15,8 @@ export interface JamBridge {
   onSeek(positionSec: number): void;
   onNext(): void;
   onPrevious(): void;
+  onSetTrack?(track: TrackSummary, tracks: TrackSummary[], startIndex: number): void;
+  onAddToQueue?(track: TrackSummary): void;
 }
 
 export interface PlayerState {

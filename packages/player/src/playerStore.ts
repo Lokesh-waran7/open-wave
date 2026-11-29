@@ -59,6 +59,11 @@ export const usePlayerStore = create<PlayerState>()(
         if (tracks.length === 0) return;
         const safeIndex = Math.min(Math.max(0, startIndex), tracks.length - 1);
         const selected = tracks[safeIndex] ?? null;
+        const { mode, jamBridge } = get();
+        if (mode === 'jam' && jamBridge?.onSetTrack && selected) {
+          jamBridge.onSetTrack(selected, tracks, safeIndex);
+          return;
+        }
         set({
           queue: tracks,
           currentIndex: safeIndex,
@@ -71,7 +76,11 @@ export const usePlayerStore = create<PlayerState>()(
       },
 
       addToQueue: (track: TrackSummary) => {
-        const { queue, currentTrack } = get();
+        const { mode, jamBridge, queue, currentTrack } = get();
+        if (mode === 'jam' && jamBridge?.onAddToQueue) {
+          jamBridge.onAddToQueue(track);
+          return;
+        }
         const nextQueue = [...queue, track];
         if (!currentTrack) {
           set({

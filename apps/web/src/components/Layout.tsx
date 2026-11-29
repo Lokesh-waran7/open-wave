@@ -27,9 +27,21 @@ export function Layout({
 }: LayoutProps) {
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const playerMode = usePlayerStore((s) => s.mode);
+  const playerStatus = usePlayerStore((s) => s.status);
   const jamState = useJamStore((s) => s.jamState);
+  const syncQuality = useJamStore((s) => s.syncQuality);
+  const lastNotice = useJamStore((s) => s.lastNotice);
+  const setTrackInJam = useJamStore((s) => s.setTrack);
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
+
+  const playingLocally = Boolean(
+    jamState &&
+      currentTrack &&
+      (playerStatus === 'playing' || playerStatus === 'loading') &&
+      (playerMode === 'solo' || jamState.currentTrack?.id !== currentTrack.id),
+  );
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
@@ -122,12 +134,26 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Mobile Top Header — logo only */}
-      <header className="flex items-center border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-950 md:hidden">
+      {/* Mobile Top Header — logo + persistent Jam chip when active */}
+      <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-950 md:hidden">
         <Link to="/" className="flex items-center gap-2 font-bold">
           <Radio className="h-5 w-5 text-emerald-500" />
           <span>OpenWave</span>
         </Link>
+        {jamState && (
+          <Link
+            to="/jam"
+            aria-label={`Active Jam ${jamState.code}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span className="tracking-wider">{jamState.code}</span>
+            <span aria-hidden="true">·</span>
+            <span>{jamState.participants.length}</span>
+            <span aria-hidden="true">·</span>
+            <span className="uppercase">{syncQuality}</span>
+          </Link>
+        )}
       </header>
 
       {/* Main Content — generous bottom padding so the fixed MiniPlayer and mobile tab bar never hide the last item */}
@@ -136,11 +162,34 @@ export function Layout({
           {jamState && (
             <Link
               to="/jam"
-              className="mb-4 flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             >
-              <span>In a Jam with {jamState.participants.length} {jamState.participants.length === 1 ? 'person' : 'people'}</span>
+              <span>
+                In Jam · {jamState.participants.length} {jamState.participants.length === 1 ? 'person' : 'people'} ·{' '}
+                <span className="uppercase">{syncQuality}</span>
+              </span>
               <span className="tracking-wider">{jamState.code}</span>
             </Link>
+          )}
+          {playingLocally && currentTrack && (
+            <div
+              role="status"
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-200"
+            >
+              <span className="font-medium">Playing locally, not in the Jam</span>
+              <button
+                type="button"
+                onClick={() => setTrackInJam(currentTrack.id)}
+                className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-600"
+              >
+                Play in Jam
+              </button>
+            </div>
+          )}
+          {jamState && lastNotice && (
+            <p role="status" className="mb-3 rounded-xl bg-slate-100 px-3 py-1.5 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+              {lastNotice}
+            </p>
           )}
           {resumePrompt && (
             <div

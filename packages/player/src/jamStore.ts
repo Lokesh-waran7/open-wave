@@ -15,6 +15,14 @@ import type { JamBridge } from './types';
 
 export type JamConnectionStatus = 'disconnected' | 'connecting' | 'connected';
 
+export interface JamFrameLogEntry {
+  id: number;
+  dir: 'OUT' | 'IN';
+  destination: string;
+  detail: string;
+  at: number;
+}
+
 interface PongMessage {
   pingId: string;
   clientSendMs: number;
@@ -36,6 +44,7 @@ export interface JamStoreState {
   lastDriftMs: number;
   playbackRate: number;
   expectedPosMs: number;
+  frameLog: JamFrameLogEntry[];
 
   connectSession: (session: JamSessionResponse, authToken: string, wsUrl?: string) => void;
   publish: (destination: string, body?: unknown) => void;
@@ -58,6 +67,20 @@ export const useJamStore = create<JamStoreState>((set, get) => {
   let scheduledStartTimer: ReturnType<typeof setTimeout> | null = null;
   let driftTimer: ReturnType<typeof setInterval> | null = null;
   let pingRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  let frameSeq = 0;
+
+  const appendFrameLog = (dir: 'OUT' | 'IN', destination: string, detail: string) => {
+    const entry: JamFrameLogEntry = {
+      id: ++frameSeq,
+      dir,
+      destination,
+      detail,
+      at: Date.now(),
+    };
+    set((state) => ({
+      frameLog: [...state.frameLog.slice(-29), entry],
+    }));
+  };
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let visibilityHandler: (() => void) | null = null;
   let lastSeekAtMs = 0;
@@ -249,6 +272,36 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         baseVersion: jamState.version,
       });
     },
+    onSetTrack: (track) => {
+      const { jamState, participantId, setTrack, suggestTrack } = get();
+      if (!jamState) return;
+      const isHost = participantId !== null && jamState.hostId === participantId;
+      if (!isHost && jamState.controlMode === 'HOST_ONLY') {
+        set({ lastNotice: 'Host Only mode: only the host can change tracks.' });
+        return;
+      }
+      if (!isHost && jamState.controlMode === 'SUGGEST') {
+        suggestTrack(track.id);
+        set({ lastNotice: `Suggested "${track.title}" to the host.` });
+        return;
+      }
+      setTrack(track.id);
+    },
+    onAddToQueue: (track) => {
+      const { jamState, participantId, addToQueue, suggestTrack } = get();
+      if (!jamState) return;
+      const isHost = participantId !== null && jamState.hostId === participantId;
+      if (!isHost && jamState.controlMode === 'HOST_ONLY') {
+        set({ lastNotice: 'Host Only mode: only the host can edit the queue.' });
+        return;
+      }
+      if (!isHost && jamState.controlMode === 'SUGGEST') {
+        suggestTrack(track.id);
+        set({ lastNotice: `Suggested "${track.title}" to the host.` });
+        return;
+      }
+      addToQueue(track.id);
+    },
   });
 
   return {
@@ -266,6 +319,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     lastDriftMs: 0,
     playbackRate: 1.0,
     expectedPosMs: 0,
+    frameLog: [],
 
     connectSession: (session, authToken, wsUrl = '/ws') => {
       clearTimers();
@@ -303,6 +357,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
           stompClient.subscribe('/user/queue/pong', (frame: IMessage) => {
             try {
               const pong = JSON.parse(frame.body) as PongMessage;
+              appendFrameLog('IN', '/user/queue/pong', `pong:${pong.pingId}`);
               const clientRecvMs = Date.now();
               const rttMs = Math.max(0, clientRecvMs - pong.clientSendMs);
               const offsetMs = pong.serverTimeMs - (pong.clientSendMs + rttMs / 2);
@@ -322,6 +377,11 @@ export const useJamStore = create<JamStoreState>((set, get) => {
           stompClient.subscribe(`/topic/jam/${session.code}`, (frame: IMessage) => {
             try {
               const event = JSON.parse(frame.body) as JamEventMessage;
+              appendFrameLog(
+                'IN',
+                `/topic/jam/${session.code}`,
+                `${event.type} v${event.state?.version ?? '?'}`,
+              );
               if (event.state) {
                 const myId = get().participantId;
                 const stillPresent = !myId || event.state.participants.some((p) => p.participantId === myId);
@@ -352,6 +412,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
             }
           });
 
+          appendFrameLog('OUT', `/app/jam.${session.code}.join`, 'join');
           stompClient.publish({
             destination: `/app/jam.${session.code}.join`,
             body: '{}',
@@ -409,6 +470,8 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     publish: (destination, body = {}) => {
       const { client, connectionStatus } = get();
       if (!client || connectionStatus !== 'connected') return;
+      const action = destination.split('.').pop() ?? destination;
+      appendFrameLog('OUT', destination, action);
       client.publish({
         destination,
         body: JSON.stringify(body),
@@ -523,6 +586,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         lastDriftMs: 0,
         playbackRate: 1.0,
         expectedPosMs: 0,
+        frameLog: [],
       });
     },
 

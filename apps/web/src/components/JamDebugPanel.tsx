@@ -9,6 +9,7 @@ export function JamDebugPanel() {
   const lastDriftMs = useJamStore((s) => s.lastDriftMs);
   const playbackRate = useJamStore((s) => s.playbackRate);
   const expectedPosMs = useJamStore((s) => s.expectedPosMs);
+  const frameLog = useJamStore((s) => s.frameLog);
   const positionSec = usePlayerStore((s) => s.positionSec);
 
   if (!jamState) return null;
@@ -53,6 +54,26 @@ export function JamDebugPanel() {
           <dt className="text-slate-500">RTT Samples (ms)</dt>
           <dd className="truncate">
             {rttSamples.length > 0 ? rttSamples.map((s) => Math.round(s.rttMs)).join(', ') : 'pending...'}
+          </dd>
+        </div>
+        <div className="col-span-2 sm:col-span-3">
+          <dt className="text-slate-500">STOMP Frame Log (latest {frameLog.length})</dt>
+          <dd className="mt-1 max-h-28 overflow-y-auto rounded bg-black/5 p-2 text-[11px] dark:bg-black/30">
+            {frameLog.length === 0 ? (
+              <span className="text-slate-400">No frames yet</span>
+            ) : (
+              frameLog
+                .slice()
+                .reverse()
+                .map((entry) => (
+                  <div key={entry.id} className="truncate">
+                    <span className={entry.dir === 'OUT' ? 'text-sky-600 dark:text-sky-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                      [{entry.dir}]
+                    </span>{' '}
+                    {entry.destination} — {entry.detail}
+                  </div>
+                ))
+            )}
           </dd>
         </div>
       </dl>

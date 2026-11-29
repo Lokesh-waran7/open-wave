@@ -76,17 +76,33 @@ describe('usePlayerStore', () => {
     const onSeek = vi.fn();
     const onNext = vi.fn();
     const onPrevious = vi.fn();
+    const onSetTrack = vi.fn();
+    const onAddToQueue = vi.fn();
 
     usePlayerStore.getState().setVolume(2.5);
     expect(usePlayerStore.getState().volume).toBe(1);
 
-    usePlayerStore.getState().setMode('jam', { onPlay, onPause, onSeek, onNext, onPrevious });
+    usePlayerStore.getState().setMode('jam', {
+      onPlay,
+      onPause,
+      onSeek,
+      onNext,
+      onPrevious,
+      onSetTrack,
+      onAddToQueue,
+    });
     usePlayerStore.getState().play();
     usePlayerStore.getState().seek(42);
     usePlayerStore.getState().next();
+    usePlayerStore.getState().setQueueAndPlay([trackA, trackB], 1);
+    usePlayerStore.getState().addToQueue(trackA);
 
     expect(onPlay).toHaveBeenCalledTimes(1);
     expect(onSeek).toHaveBeenCalledWith(42);
     expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onSetTrack).toHaveBeenCalledWith(trackB, [trackA, trackB], 1);
+    expect(onAddToQueue).toHaveBeenCalledWith(trackA);
+    // Should not overwrite local solo queue directly while in jam mode
+    expect(usePlayerStore.getState().currentTrack).toBeNull();
   });
 });

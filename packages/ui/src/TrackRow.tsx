@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Flag, FolderPlus, Heart, ListPlus, MoreVertical, Music, Pause, Play, X } from 'lucide-react';
 import { formatDuration, type TrackSummary } from '@music/utils';
+import { useJamStore } from '@music/player';
 import { LicenseBadge } from './LicenseBadge';
 
 export interface TrackRowProps {
@@ -31,14 +32,35 @@ export function TrackRow({
   onSelectTrack,
 }: TrackRowProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const jamState = useJamStore((s) => s.jamState);
+  const participantId = useJamStore((s) => s.participantId);
+
+  const isInJam = Boolean(jamState);
+  const isHost = Boolean(jamState && participantId === jamState.hostId);
+  const isHostOnlyLocked = Boolean(jamState && !isHost && jamState.controlMode === 'HOST_ONLY');
+  const isSuggestMode = Boolean(jamState && !isHost && jamState.controlMode === 'SUGGEST');
+  const queueLabel = isSuggestMode ? 'Suggest for Jam' : isInJam ? 'Add to Jam queue' : 'Add to queue';
+  const playTitle = isHostOnlyLocked
+    ? 'Host Only mode: only the host can change tracks'
+    : isSuggestMode
+      ? `Suggest ${track.title} to Jam host`
+      : isPlaying
+        ? `Pause ${track.title}`
+        : `Play ${track.title}`;
 
   const reportHref = `/takedown?trackId=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}`;
 
   return (
     <>
       <div
-        onClick={() => onPlay(track)}
-        className={`group flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-2 transition-colors sm:gap-3 sm:px-3 ${
+        onClick={() => {
+          if (!isHostOnlyLocked) onPlay(track);
+        }}
+        aria-disabled={isHostOnlyLocked || undefined}
+        title={isHostOnlyLocked ? 'Host Only mode: only the host can change tracks' : undefined}
+        className={`group flex items-center gap-2 rounded-xl px-1.5 py-2 transition-colors sm:gap-3 sm:px-3 ${
+          isHostOnlyLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+        } ${
           isCurrent
             ? 'bg-emerald-500/10 ring-1 ring-emerald-500/30'
             : 'hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -46,11 +68,13 @@ export function TrackRow({
       >
         <button
           type="button"
+          disabled={isHostOnlyLocked}
           onClick={(e) => {
             e.stopPropagation();
-            onPlay(track);
+            if (!isHostOnlyLocked) onPlay(track);
           }}
-          aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+          aria-label={playTitle}
+          title={playTitle}
           className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-900"
         >
           {track.coverUrl ? (
@@ -151,13 +175,14 @@ export function TrackRow({
             {onAddToQueue && (
               <button
                 type="button"
+                disabled={isHostOnlyLocked}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onAddToQueue(track);
+                  if (!isHostOnlyLocked) onAddToQueue(track);
                 }}
-                aria-label={`Add ${track.title} to queue`}
-                title="Add to queue"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+                aria-label={`${queueLabel}: ${track.title}`}
+                title={isHostOnlyLocked ? 'Host Only mode: only the host can edit the queue' : queueLabel}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
               >
                 <ListPlus className="h-4 w-4" />
               </button>
@@ -252,14 +277,15 @@ export function TrackRow({
               {onAddToQueue && (
                 <button
                   type="button"
+                  disabled={isHostOnlyLocked}
                   onClick={() => {
                     setSheetOpen(false);
-                    onAddToQueue(track);
+                    if (!isHostOnlyLocked) onAddToQueue(track);
                   }}
-                  className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
                 >
                   <ListPlus className="h-4 w-4 text-slate-500" />
-                  <span>Add to queue</span>
+                  <span>{queueLabel}</span>
                 </button>
               )}
               {onReport ? (

@@ -17,6 +17,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
   const next = usePlayerStore((s) => s.next);
   const jamState = useJamStore((s) => s.jamState);
   const participantId = useJamStore((s) => s.participantId);
+  const syncQuality = useJamStore((s) => s.syncQuality);
 
   if (!currentTrack) return null;
 
@@ -71,6 +72,11 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
                 licenseUrl={currentTrack.licenseUrl}
                 compact
               />
+              {jamState && (
+                <span className="ml-1 inline-flex shrink-0 items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {jamState.code} · {jamState.participants.length} · {syncQuality}
+                </span>
+              )}
             </div>
           </div>
         </button>
