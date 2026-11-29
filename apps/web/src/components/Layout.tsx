@@ -30,6 +30,7 @@ export function Layout({
   const playerMode = usePlayerStore((s) => s.mode);
   const playerStatus = usePlayerStore((s) => s.status);
   const jamState = useJamStore((s) => s.jamState);
+  const connectionStatus = useJamStore((s) => s.connectionStatus);
   const syncQuality = useJamStore((s) => s.syncQuality);
   const lastNotice = useJamStore((s) => s.lastNotice);
   const setTrackInJam = useJamStore((s) => s.setTrack);
@@ -144,14 +145,29 @@ export function Layout({
           <Link
             to="/jam"
             aria-label={`Active Jam ${jamState.code}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              connectionStatus === 'connected'
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+            }`}
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            <span className="tracking-wider">{jamState.code}</span>
-            <span aria-hidden="true">·</span>
-            <span>{jamState.participants.length}</span>
-            <span aria-hidden="true">·</span>
-            <span className="uppercase">{syncQuality}</span>
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                connectionStatus === 'connected' ? 'bg-emerald-500' : 'animate-pulse bg-amber-500'
+              }`}
+              aria-hidden="true"
+            />
+            {connectionStatus === 'connected' ? (
+              <>
+                <span className="tracking-wider">{jamState.code}</span>
+                <span aria-hidden="true">·</span>
+                <span>{jamState.participants.length}</span>
+                <span aria-hidden="true">·</span>
+                <span className="uppercase">{syncQuality}</span>
+              </>
+            ) : (
+              <span>Reconnecting...</span>
+            )}
           </Link>
         )}
       </header>
@@ -165,8 +181,14 @@ export function Layout({
               className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             >
               <span>
-                In Jam · {jamState.participants.length} {jamState.participants.length === 1 ? 'person' : 'people'} ·{' '}
-                <span className="uppercase">{syncQuality}</span>
+                {connectionStatus === 'connected' ? (
+                  <>
+                    In Jam · {jamState.participants.length} {jamState.participants.length === 1 ? 'person' : 'people'} ·{' '}
+                    <span className="uppercase">{syncQuality}</span>
+                  </>
+                ) : (
+                  'Reconnecting to Jam...'
+                )}
               </span>
               <span className="tracking-wider">{jamState.code}</span>
             </Link>

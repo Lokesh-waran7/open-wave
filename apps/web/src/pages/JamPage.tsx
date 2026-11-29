@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowDown, ArrowUp, Check, Copy, Crown, ListMusic, LogOut, Pause, Play, Plus, Power, Radio, Search, SkipBack, SkipForward, Trash2, UserX, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Check, Copy, Crown, GripVertical, ListMusic, LogOut, MoreVertical, Music, Pause, Play, Plus, Power, Radio, Search, SkipBack, SkipForward, Trash2, UserX, Users, X } from 'lucide-react';
 import { LicenseBadge } from '@music/ui';
 import { ApiClientError, useAuthStore, useSearchQuery } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
@@ -26,6 +26,7 @@ export function JamPage() {
   const setTrack = useJamStore((s) => s.setTrack);
   const removeFromQueue = useJamStore((s) => s.removeFromQueue);
   const reorderQueue = useJamStore((s) => s.reorderQueue);
+  const clearQueue = useJamStore((s) => s.clearQueue);
   const setControlMode = useJamStore((s) => s.setControlMode);
   const suggestTrack = useJamStore((s) => s.suggestTrack);
   const approveSuggestion = useJamStore((s) => s.approveSuggestion);
@@ -39,6 +40,9 @@ export function JamPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [openMenuItemId, setOpenMenuItemId] = useState<string | null>(null);
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
 
   const suggestSearch = useSearchQuery(suggestQuery.trim(), 0, 5, apiClient);
 
@@ -81,13 +85,13 @@ export function JamPage() {
     const canControl = isHost || jamState.controlMode === 'EVERYONE';
     const suggestions = jamState.suggestions ?? [];
     return (
-      <div className="space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+      <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
+        <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
-              Jam Session · {connectionStatus} · Sync: {syncQuality}
+              Jam Session · {connectionStatus === 'connected' ? `connected · Sync: ${syncQuality}` : 'Reconnecting...'}
             </span>
-            <h1 className="mt-1 text-3xl font-bold tracking-wider">{jamState.code}</h1>
+            <h1 className="mt-1 text-2xl font-bold tracking-wider sm:text-3xl">{jamState.code}</h1>
             {lastNotice && <p className="mt-1 text-xs text-slate-500">{lastNotice}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -130,73 +134,144 @@ export function JamPage() {
           </div>
         </header>
 
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2">
           {/* Now Playing in Jam */}
-          <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800 md:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Now Playing (v{jamState.version} · {jamState.controlMode})
-                </span>
+          <section className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 p-4 dark:border-slate-800 sm:p-5 md:col-span-2">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <span>Now Playing</span>
+                  <span data-testid="jam-queue-version" className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] dark:bg-slate-800">
+                    v{jamState.version}
+                  </span>
+                  <span>· {jamState.controlMode}</span>
+                </div>
                 {jamState.currentTrack ? (
-                  <>
-                    <h2 className="mt-1 text-xl font-bold">{jamState.currentTrack.title}</h2>
-                    <p className="text-sm text-slate-500">{jamState.currentTrack.artistName}</p>
-                    <div className="mt-1.5">
-                      <LicenseBadge
-                        source={jamState.currentTrack.source}
-                        licenseType={jamState.currentTrack.licenseType}
-                        licenseUrl={jamState.currentTrack.licenseUrl}
-                      />
+                  <div className="mt-2 flex min-w-0 items-center gap-3">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-900">
+                      {jamState.currentTrack.coverUrl ? (
+                        <img
+                          src={jamState.currentTrack.coverUrl}
+                          alt={jamState.currentTrack.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <Music className="h-5 w-5 text-slate-400" aria-hidden="true" />
+                      )}
                     </div>
-                  </>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="line-clamp-2 break-words text-base font-bold leading-snug sm:text-xl">
+                        {jamState.currentTrack.title}
+                      </h2>
+                      <p className="truncate text-sm text-slate-500">{jamState.currentTrack.artistName}</p>
+                      <div className="mt-1.5 flex flex-wrap">
+                        <LicenseBadge
+                          source={jamState.currentTrack.source}
+                          licenseType={jamState.currentTrack.licenseType}
+                          licenseUrl={jamState.currentTrack.licenseUrl}
+                          compact
+                        />
+                      </div>
+                    </div>
+                  </div>
                 ) : (
                   <p className="mt-1 text-sm text-slate-500">No track selected yet.</p>
                 )}
               </div>
-              {jamState.currentTrack && canControl && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => usePlayerStore.getState().previous()}
-                    aria-label="Previous track"
-                    className="rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    <SkipBack className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => usePlayerStore.getState().togglePlay()}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
-                  >
-                    {jamState.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    <span>{jamState.status === 'PLAYING' ? 'Pause' : 'Play'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => usePlayerStore.getState().next(false)}
-                    aria-label="Next track"
-                    className="rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    <SkipForward className="h-4 w-4" />
-                  </button>
+              {jamState.currentTrack && (
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!canControl}
+                      onClick={() => usePlayerStore.getState().previous()}
+                      aria-label="Previous track"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <SkipBack className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canControl}
+                      onClick={() => usePlayerStore.getState().togglePlay()}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {jamState.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      <span>{jamState.status === 'PLAYING' ? 'Pause' : 'Play'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canControl}
+                      onClick={() => usePlayerStore.getState().next(false)}
+                      aria-label="Next track"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 p-2.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <SkipForward className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {!canControl && (
+                    <span className="text-[11px] text-slate-500">
+                      {jamState.controlMode === 'HOST_ONLY'
+                        ? 'Host Only mode: host controls playback'
+                        : 'Suggest mode: suggest tracks below'}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           </section>
 
           {/* Shared Queue */}
-          <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800 md:col-span-2">
-            <div className="flex items-center gap-2">
-              <ListMusic className="h-5 w-5 text-emerald-500" />
-              <h2 className="text-base font-semibold">Shared Queue ({jamState.queue.length})</h2>
+          <section className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 p-4 dark:border-slate-800 sm:p-5 md:col-span-2">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <ListMusic className="h-5 w-5 shrink-0 text-emerald-500" />
+                <h2 className="truncate text-base font-semibold">Shared Queue ({jamState.queue.length})</h2>
+              </div>
+              {isHost && jamState.queue.length > 0 && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {confirmClear ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearQueue();
+                          setConfirmClear(false);
+                        }}
+                        className="min-h-[36px] rounded-lg bg-rose-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-600"
+                      >
+                        Confirm clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium dark:border-slate-700"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(true)}
+                      className="min-h-[36px] rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs font-semibold text-rose-500 hover:bg-rose-500/10"
+                    >
+                      Clear queue
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+
             {jamState.queue.length === 0 ? (
               <p className="mt-3 text-sm text-slate-500">Queue is empty. Add tracks from Home or Search.</p>
             ) : (
-              <div className="mt-3 space-y-1.5">
-                {jamState.queue.map((track, idx) => {
+              <div className="mt-3 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Up next</p>
+                {jamState.queue.map((item, idx) => {
+                  const track = item.track;
                   const isCurrent = jamState.currentTrack?.id === track.id;
+                  const menuOpen = openMenuItemId === item.queueItemId;
                   const move = (delta: -1 | 1) => {
                     const target = idx + delta;
                     if (target < 0 || target >= jamState.queue.length) return;
@@ -204,53 +279,118 @@ export function JamPage() {
                     const [moved] = nextOrder.splice(idx, 1);
                     if (!moved) return;
                     nextOrder.splice(target, 0, moved);
-                    reorderQueue(nextOrder.map((t) => t.id));
+                    reorderQueue(nextOrder.map((q) => q.queueItemId));
+                    setOpenMenuItemId(null);
                   };
                   return (
                     <div
-                      key={track.id}
-                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ${
+                      key={item.queueItemId}
+                      data-testid="jam-queue-item"
+                      draggable={canControl}
+                      onDragStart={() => setDraggedItemId(item.queueItemId)}
+                      onDragOver={(e) => {
+                        if (canControl && draggedItemId && draggedItemId !== item.queueItemId) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={() => {
+                        if (!canControl || !draggedItemId || draggedItemId === item.queueItemId) return;
+                        const fromIdx = jamState.queue.findIndex((q) => q.queueItemId === draggedItemId);
+                        if (fromIdx < 0) return;
+                        const nextOrder = [...jamState.queue];
+                        const [moved] = nextOrder.splice(fromIdx, 1);
+                        if (!moved) return;
+                        nextOrder.splice(idx, 0, moved);
+                        setDraggedItemId(null);
+                        reorderQueue(nextOrder.map((q) => q.queueItemId));
+                      }}
+                      className={`rounded-xl px-2.5 py-2 text-sm ${
                         isCurrent
-                          ? 'bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-emerald-500/15 ring-1 ring-emerald-500/30'
                           : 'bg-slate-100/70 dark:bg-slate-800/50'
                       }`}
                     >
-                      <button
-                        type="button"
-                        disabled={!canControl}
-                        onClick={() => setTrack(track.id)}
-                        className="min-w-0 flex-1 text-left disabled:cursor-default"
-                      >
-                        <p className="truncate">{track.title}</p>
-                        <p className="truncate text-xs text-slate-500">{track.artistName}</p>
-                      </button>
-                      {canControl && (
-                        <div className="flex items-center gap-1">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        {canControl && (
+                          <span
+                            aria-label={`Drag ${track.title}`}
+                            className="hidden shrink-0 cursor-grab text-slate-400 sm:inline-flex"
+                          >
+                            <GripVertical className="h-4 w-4" />
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!canControl}
+                          onClick={() => setTrack(track.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default"
+                        >
+                          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-900">
+                            {track.coverUrl ? (
+                              <img src={track.coverUrl} alt={track.title} className="h-full w-full object-cover" />
+                            ) : (
+                              <Music className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {isCurrent && (
+                                <AudioLines
+                                  className="h-3.5 w-3.5 shrink-0 text-emerald-500"
+                                  aria-label="Currently playing"
+                                />
+                              )}
+                              <p className={`truncate font-medium ${isCurrent ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
+                                {track.title}
+                              </p>
+                            </div>
+                            <p className="truncate text-xs text-slate-500">
+                              {track.artistName} · added by {item.addedByName}
+                            </p>
+                          </div>
+                        </button>
+                        {canControl && (
+                          <div className="flex shrink-0 items-center">
+                            <button
+                              type="button"
+                              onClick={() => setOpenMenuItemId(menuOpen ? null : item.queueItemId)}
+                              aria-label={`Reorder options for ${track.title}`}
+                              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+                            >
+                              <MoreVertical className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeFromQueue(item.queueItemId)}
+                              aria-label={`Remove ${track.title} from Jam queue`}
+                              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {canControl && menuOpen && (
+                        <div className="mt-2 flex items-center justify-end gap-2 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
                           <button
                             type="button"
                             disabled={idx === 0}
                             onClick={() => move(-1)}
                             aria-label={`Move ${track.title} up`}
-                            className="rounded p-1 text-slate-400 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-200 disabled:opacity-30 dark:border-slate-700 dark:hover:bg-slate-700"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
+                            <span>Move up</span>
                           </button>
                           <button
                             type="button"
                             disabled={idx === jamState.queue.length - 1}
                             onClick={() => move(1)}
                             aria-label={`Move ${track.title} down`}
-                            className="rounded p-1 text-slate-400 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-200 disabled:opacity-30 dark:border-slate-700 dark:hover:bg-slate-700"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeFromQueue(track.id)}
-                            aria-label={`Remove ${track.title} from Jam queue`}
-                            className="rounded p-1 text-slate-400 hover:text-rose-500"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Move down</span>
                           </button>
                         </div>
                       )}
@@ -262,18 +402,18 @@ export function JamPage() {
           </section>
 
           {/* Share & QR */}
-          <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+          <section className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 p-4 dark:border-slate-800 sm:p-5">
             <h2 className="text-base font-semibold">Invite Friends</h2>
             <p className="mt-1 text-xs text-slate-500">
               Share this code or link so others can listen in sync.
             </p>
-            <div className="mt-4 flex items-center gap-2">
+            <div className="mt-4 flex min-w-0 items-center gap-2">
               <input
                 type="text"
                 readOnly
                 value={shareUrl}
                 aria-label="Jam share link"
-                className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
               />
               <button
                 type="button"

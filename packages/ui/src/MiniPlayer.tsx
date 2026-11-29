@@ -17,7 +17,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
   const next = usePlayerStore((s) => s.next);
   const jamState = useJamStore((s) => s.jamState);
   const participantId = useJamStore((s) => s.participantId);
-  const syncQuality = useJamStore((s) => s.syncQuality);
+  const connectionStatus = useJamStore((s) => s.connectionStatus);
 
   if (!currentTrack) return null;
 
@@ -25,7 +25,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
 
   const total = durationSec > 0 ? durationSec : currentTrack.durationSec;
   const progressPct = total > 0 ? Math.min(100, (positionSec / total) * 100) : 0;
-  const isPlaying = status === 'playing' || status === 'loading';
+  const isPlaying = jamState ? jamState.status === 'PLAYING' : status === 'playing' || status === 'loading';
 
   return (
     <div
@@ -63,18 +63,22 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
               {currentTrack.title}
             </p>
-            <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-slate-600 dark:text-slate-400">
-              <span className="truncate">{currentTrack.artistName}</span>
-              <span aria-hidden="true">·</span>
-              <LicenseBadge
-                source={currentTrack.source}
-                licenseType={currentTrack.licenseType}
-                licenseUrl={currentTrack.licenseUrl}
-                compact
-              />
+            <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+              <span className="min-w-0 flex-1 truncate">{currentTrack.artistName}</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
+              <div className="shrink-0">
+                <LicenseBadge
+                  source={currentTrack.source}
+                  licenseType={currentTrack.licenseType}
+                  licenseUrl={currentTrack.licenseUrl}
+                  compact
+                />
+              </div>
               {jamState && (
-                <span className="ml-1 inline-flex shrink-0 items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  {jamState.code} · {jamState.participants.length} · {syncQuality}
+                <span className="inline-flex shrink-0 items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {connectionStatus === 'connected'
+                    ? `${jamState.code} · ${jamState.participants.length}`
+                    : 'Reconnecting...'}
                 </span>
               )}
             </div>

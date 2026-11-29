@@ -9,6 +9,7 @@ export function JamDebugPanel() {
   const lastDriftMs = useJamStore((s) => s.lastDriftMs);
   const playbackRate = useJamStore((s) => s.playbackRate);
   const expectedPosMs = useJamStore((s) => s.expectedPosMs);
+  const lastEventType = useJamStore((s) => s.lastEventType);
   const frameLog = useJamStore((s) => s.frameLog);
   const positionSec = usePlayerStore((s) => s.positionSec);
 
@@ -32,7 +33,7 @@ export function JamDebugPanel() {
         </div>
         <div>
           <dt className="text-slate-500">JamState Version</dt>
-          <dd>v{jamState.version}</dd>
+          <dd>v{jamState.version} {lastEventType ? `(${lastEventType})` : ''}</dd>
         </div>
         <div>
           <dt className="text-slate-500">Clock Offset</dt>
