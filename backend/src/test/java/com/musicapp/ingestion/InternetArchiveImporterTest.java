@@ -85,9 +85,11 @@ class InternetArchiveImporterTest {
         assertThat(pdTrack.licenseUrl()).isEqualTo("https://creativecommons.org/publicdomain/mark/1.0/");
         assertThat(pdTrack.durationSec()).isEqualTo(225);
         assertThat(pdTrack.genre()).isEqualTo("Tamil");
+        assertThat(pdTrack.albumCoverUrl()).isEqualTo("https://archive.org/download/tamil-pd-item/cover.png");
 
         IngestedTrackData cc0Track = tracks.get(1);
         assertThat(cc0Track.externalTrackId()).isEqualTo("hindi-cc0-item:folk_song.mp3");
+        assertThat(cc0Track.albumCoverUrl()).isNull();
         assertThat(cc0Track.licenseType()).isEqualTo("CC0");
         assertThat(cc0Track.licenseUrl()).isEqualTo("https://creativecommons.org/publicdomain/zero/1.0/");
         assertThat(cc0Track.durationSec()).isEqualTo(125);

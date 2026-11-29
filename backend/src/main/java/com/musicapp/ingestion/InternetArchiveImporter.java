@@ -312,7 +312,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         String genre = resolveGenre(itemLang, itemSubj, discovery.language(), discovery.subject(), discovery.queryLabel());
         String language = resolveLanguage(itemLang, itemSubj, discovery.language(), discovery.subject(), itemTitle);
         LocalDate releaseDate = parseDate(firstText(metadata.get("date")));
-        String coverUrl = baseUrl + "/services/img/" + encodePathSegment(discovery.identifier());
+        String coverUrl = findRealCoverUrl(files, discovery.identifier());
 
         int addedForItem = 0;
         for (JsonNode file : files) {
@@ -606,6 +606,30 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     private static String stripTrailingSlash(String value) {
         if (value == null) return "";
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    private String findRealCoverUrl(JsonNode files, String identifier) {
+        if (!files.isArray()) {
+            return null;
+        }
+        for (JsonNode file : files) {
+            if (isTruthy(file.get("private")) || isTruthy(file.get("access-restricted"))) {
+                continue;
+            }
+            String filename = firstText(file.get("name"));
+            if (filename == null || filename.isBlank()) {
+                continue;
+            }
+            String lower = filename.toLowerCase(Locale.ROOT);
+            if (!(lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png"))) {
+                continue;
+            }
+            if (lower.contains("_spectrogram.") || lower.contains("_waveform.")) {
+                continue;
+            }
+            return baseUrl + "/download/" + encodePathSegment(identifier) + "/" + encodePathSegments(filename);
+        }
+        return null;
     }
 
     private static String truncate(String value, int maxLen) {
