@@ -119,13 +119,27 @@ class JamServiceTest {
         assertThat(s1.currentTrack().id()).isEqualTo(t1.getId());
 
         JamStateDto s2 = jamService.addToQueue(code, host, s1.version(), t2.getId());
-        assertThat(s2.queue()).extracting(t -> t.id()).containsExactly(t1.getId(), t2.getId());
+        assertThat(s2.queue()).extracting(q -> q.track().id()).containsExactly(t1.getId(), t2.getId());
+        UUID q1 = s2.queue().get(0).queueItemId();
+        UUID q2 = s2.queue().get(1).queueItemId();
 
-        JamStateDto s3 = jamService.reorderQueue(code, host, s2.version(), List.of(t2.getId(), t1.getId()));
-        assertThat(s3.queue()).extracting(t -> t.id()).containsExactly(t2.getId(), t1.getId());
+        JamStateDto s3 = jamService.reorderQueue(code, host, s2.version(), List.of(q2, q1));
+        assertThat(s3.queue()).extracting(q -> q.track().id()).containsExactly(t2.getId(), t1.getId());
 
-        JamStateDto s4 = jamService.removeFromQueue(code, host, s3.version(), t2.getId());
-        assertThat(s4.queue()).extracting(t -> t.id()).containsExactly(t1.getId());
+        // Removing currently playing entry (t1) advances currentTrack to remaining entry (t2)
+        JamStateDto s4 = jamService.removeFromQueue(code, host, s3.version(), q1);
+        assertThat(s4.queue()).extracting(q -> q.track().id()).containsExactly(t2.getId());
+        assertThat(s4.currentTrack().id()).isEqualTo(t2.getId());
+
+        // Stale baseVersion does not mutate and returns latest state
+        JamStateDto stale = jamService.removeFromQueue(code, host, 1, q2);
+        assertThat(stale.version()).isEqualTo(s4.version());
+        assertThat(stale.queue()).hasSize(1);
+
+        // Host clearQueue empties queue and pauses
+        JamStateDto cleared = jamService.clearQueue(code, host, s4.version());
+        assertThat(cleared.queue()).isEmpty();
+        assertThat(cleared.currentTrack()).isNull();
 
         // Participant cap at 20 (1 host + 19 guests = 20; 21st rejected)
         for (int i = 1; i <= 19; i++) {
@@ -173,12 +187,12 @@ class JamServiceTest {
         // Host approves -> moves to queue and sets currentTrack
         JamStateDto approved = jamService.approveSuggestion(code, host, withSuggestion.version(), suggestionId);
         assertThat(approved.suggestions()).isEmpty();
-        assertThat(approved.queue()).extracting(t -> t.id()).containsExactly(t1.getId());
+        assertThat(approved.queue()).extracting(q -> q.track().id()).containsExactly(t1.getId());
 
         // Host switches to EVERYONE -> guest can add/play directly
         JamStateDto everyoneState = jamService.changeControlMode(code, host, approved.version(), JamControlMode.EVERYONE);
         JamStateDto guestAdded = jamService.addToQueue(code, guest, everyoneState.version(), t2.getId());
-        assertThat(guestAdded.queue()).extracting(t -> t.id()).containsExactly(t1.getId(), t2.getId());
+        assertThat(guestAdded.queue()).extracting(q -> q.track().id()).containsExactly(t1.getId(), t2.getId());
         JamStateDto guestPlayed = jamService.play(code, guest, guestAdded.version(), 1000L);
         assertThat(guestPlayed.status()).isEqualTo(JamPlaybackStatus.PLAYING);
     }

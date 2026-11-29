@@ -30,13 +30,21 @@ public final class JamDtos {
             Instant suggestedAt
     ) {}
 
+    public record JamQueueItemDto(
+            UUID queueItemId,
+            TrackDto track,
+            String addedByParticipantId,
+            String addedByName,
+            Instant addedAt
+    ) {}
+
     public record JamStateDto(
             UUID jamId,
             String code,
             long version,
             UUID trackId,
             TrackDto currentTrack,
-            List<TrackDto> queue,
+            List<JamQueueItemDto> queue,
             JamPlaybackStatus status,
             long positionMs,
             long serverTimeMs,
@@ -92,7 +100,8 @@ public final class JamDtos {
     public record JamQueueCommand(
             long baseVersion,
             UUID trackId,
-            List<UUID> orderedTrackIds
+            UUID queueItemId,
+            List<UUID> orderedQueueItemIds
     ) {}
 
     public record JamModeCommand(

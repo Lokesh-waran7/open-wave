@@ -133,16 +133,22 @@ public class JamController {
 
     @MessageMapping("/jam.{code}.queue.remove")
     public void stompQueueRemove(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
-        if (cmd != null && cmd.trackId() != null) {
-            jamService.removeFromQueue(code, principal, cmd.baseVersion(), cmd.trackId());
+        if (cmd != null && cmd.queueItemId() != null) {
+            jamService.removeFromQueue(code, principal, cmd.baseVersion(), cmd.queueItemId());
         }
     }
 
     @MessageMapping("/jam.{code}.queue.reorder")
     public void stompQueueReorder(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
-        if (cmd != null && cmd.orderedTrackIds() != null) {
-            jamService.reorderQueue(code, principal, cmd.baseVersion(), cmd.orderedTrackIds());
+        if (cmd != null && cmd.orderedQueueItemIds() != null) {
+            jamService.reorderQueue(code, principal, cmd.baseVersion(), cmd.orderedQueueItemIds());
         }
+    }
+
+    @MessageMapping("/jam.{code}.queue.clear")
+    public void stompQueueClear(@DestinationVariable String code, JamPrincipal principal, JamQueueCommand cmd) {
+        long baseVersion = cmd != null ? cmd.baseVersion() : 0L;
+        jamService.clearQueue(code, principal, baseVersion);
     }
 
     @MessageMapping("/jam.{code}.mode")

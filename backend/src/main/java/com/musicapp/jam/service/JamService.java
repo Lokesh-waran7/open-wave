@@ -141,7 +141,9 @@ public class JamService {
         if (initialQueue.size() > MAX_QUEUE_SIZE) {
             initialQueue = initialQueue.subList(0, MAX_QUEUE_SIZE);
         }
-        room.queue.addAll(initialQueue);
+        for (TrackDto t : initialQueue) {
+            room.queue.add(createQueueItem(t, identity.participantId(), identity.displayName()));
+        }
         room.currentTrack = initialTrack;
         room.participants.put(
                 identity.participantId(),
@@ -492,8 +494,8 @@ public class JamService {
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
         return mutatePlayback(rawCode, principal, baseVersion, room -> {
             room.currentTrack = track;
-            if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
-                room.queue.add(track);
+            if (room.queue.stream().noneMatch(item -> item.track().id().equals(track.id()))) {
+                room.queue.add(createQueueItem(track, principal.participantId(), participantName(room, principal.participantId())));
             }
             room.status = JamPlaybackStatus.PLAYING;
             room.positionMs = 0;
@@ -513,7 +515,7 @@ public class JamService {
                 room.positionMs = 0;
                 room.serverTimeMs = System.currentTimeMillis();
             } else {
-                room.currentTrack = room.queue.get(nextIdx);
+                room.currentTrack = room.queue.get(nextIdx).track();
                 room.status = JamPlaybackStatus.PLAYING;
                 room.positionMs = 0;
                 room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
@@ -533,7 +535,7 @@ public class JamService {
                     ? 0
                     : indexOfTrack(room.queue, room.currentTrack.id());
             int prevIdx = idx > 0 ? idx - 1 : 0;
-            room.currentTrack = room.queue.get(prevIdx);
+            room.currentTrack = room.queue.get(prevIdx).track();
             room.status = JamPlaybackStatus.PLAYING;
             room.positionMs = 0;
             room.serverTimeMs = System.currentTimeMillis() + SCHEDULED_START_LEAD_MS;
@@ -544,50 +546,84 @@ public class JamService {
         TrackDto track = trackRepository.findByIdAndStatus(trackId, TrackStatus.ACTIVE)
                 .map(TrackDto::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
-        return mutatePlayback(rawCode, principal, baseVersion, room -> addTrackToRoomQueue(room, track), "jam.state", null);
+        return mutatePlayback(
+                rawCode,
+                principal,
+                baseVersion,
+                room -> addTrackToRoomQueue(room, track, principal.participantId(), participantName(room, principal.participantId())),
+                "jam.queue.add",
+                null
+        );
     }
 
-    public JamStateDto removeFromQueue(String rawCode, JamPrincipal principal, long baseVersion, UUID trackId) {
+    public JamStateDto removeFromQueue(String rawCode, JamPrincipal principal, long baseVersion, UUID queueItemId) {
         return mutatePlayback(rawCode, principal, baseVersion, room -> {
-            int removedIdx = indexOfTrack(room.queue, trackId);
+            int removedIdx = indexOfQueueItem(room.queue, queueItemId);
             if (removedIdx < 0) return;
-            room.queue.remove(removedIdx);
-            if (room.currentTrack != null && room.currentTrack.id().equals(trackId)) {
+            JamQueueItemDto removed = room.queue.remove(removedIdx);
+            if (room.currentTrack != null && room.currentTrack.id().equals(removed.track().id())) {
                 room.currentTrack = room.queue.isEmpty()
                         ? null
-                        : room.queue.get(Math.min(removedIdx, room.queue.size() - 1));
+                        : room.queue.get(Math.min(removedIdx, room.queue.size() - 1)).track();
                 room.positionMs = 0;
                 room.serverTimeMs = System.currentTimeMillis();
                 if (room.currentTrack == null) {
                     room.status = JamPlaybackStatus.PAUSED;
                 }
             }
-        }, "jam.state", null);
+        }, "jam.queue.remove", null);
     }
 
-    public JamStateDto reorderQueue(String rawCode, JamPrincipal principal, long baseVersion, List<UUID> orderedTrackIds) {
+    public JamStateDto reorderQueue(String rawCode, JamPrincipal principal, long baseVersion, List<UUID> orderedQueueItemIds) {
         return mutatePlayback(rawCode, principal, baseVersion, room -> {
-            if (orderedTrackIds == null || orderedTrackIds.isEmpty()) return;
-            Map<UUID, TrackDto> byId = new LinkedHashMap<>();
-            for (TrackDto t : room.queue) {
-                byId.put(t.id(), t);
+            if (orderedQueueItemIds == null || orderedQueueItemIds.isEmpty()) return;
+            Map<UUID, JamQueueItemDto> byId = new LinkedHashMap<>();
+            for (JamQueueItemDto item : room.queue) {
+                byId.put(item.queueItemId(), item);
             }
-            List<TrackDto> reordered = new ArrayList<>();
+            List<JamQueueItemDto> reordered = new ArrayList<>();
             Set<UUID> seen = new HashSet<>();
-            for (UUID id : orderedTrackIds) {
-                TrackDto t = byId.get(id);
-                if (t != null && seen.add(id)) {
-                    reordered.add(t);
+            for (UUID id : orderedQueueItemIds) {
+                JamQueueItemDto item = byId.get(id);
+                if (item != null && seen.add(id)) {
+                    reordered.add(item);
                 }
             }
-            for (TrackDto t : room.queue) {
-                if (seen.add(t.id())) {
-                    reordered.add(t);
+            for (JamQueueItemDto item : room.queue) {
+                if (seen.add(item.queueItemId())) {
+                    reordered.add(item);
                 }
             }
             room.queue.clear();
             room.queue.addAll(reordered);
-        }, "jam.state", null);
+        }, "jam.queue.reorder", null);
+    }
+
+    public JamStateDto clearQueue(String rawCode, JamPrincipal principal, long baseVersion) {
+        String code = normalizeCode(rawCode);
+        validatePrincipalScope(code, principal);
+        JamRoom room = requireActiveRoom(code);
+        room.lock.lock();
+        try {
+            requireHost(room, principal, code);
+            if (baseVersion < room.version) {
+                JamStateDto latest = room.toStateDto();
+                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), "Queue changed"));
+                return latest;
+            }
+            room.queue.clear();
+            room.currentTrack = null;
+            room.status = JamPlaybackStatus.PAUSED;
+            room.positionMs = 0;
+            room.serverTimeMs = System.currentTimeMillis();
+            room.version += 1;
+            room.lastActivityAt = Instant.now();
+            JamStateDto updated = room.toStateDto();
+            broadcast(code, new JamEventMessage("jam.queue.clear", updated, updated.participants(), "Queue cleared by host"));
+            return updated;
+        } finally {
+            room.lock.unlock();
+        }
     }
 
     @Transactional
@@ -603,7 +639,7 @@ public class JamService {
             requireHost(room, principal, code);
             if (baseVersion < room.version) {
                 JamStateDto latest = room.toStateDto();
-                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), null));
+                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), "Queue changed"));
                 return latest;
             }
             room.controlMode = newMode;
@@ -638,11 +674,11 @@ public class JamService {
                 throw new UnauthorizedException("Suggestions are disabled in HOST_ONLY mode");
             }
             if (room.controlMode == JamControlMode.EVERYONE || principal.participantId().equals(room.hostId)) {
-                addTrackToRoomQueue(room, track);
+                addTrackToRoomQueue(room, track, participant.participantId(), participant.displayName());
                 room.version += 1;
                 room.lastActivityAt = Instant.now();
                 JamStateDto updated = room.toStateDto();
-                broadcast(code, new JamEventMessage("jam.state", updated, updated.participants(), null));
+                broadcast(code, new JamEventMessage("jam.queue.add", updated, updated.participants(), null));
                 return updated;
             }
             if (room.suggestions.size() >= MAX_SUGGESTIONS) {
@@ -680,7 +716,7 @@ public class JamService {
             if (suggestion == null) {
                 return room.toStateDto();
             }
-            addTrackToRoomQueue(room, suggestion.track());
+            addTrackToRoomQueue(room, suggestion.track(), suggestion.suggestedByParticipantId(), suggestion.suggestedByName());
             room.version += 1;
             room.lastActivityAt = Instant.now();
             JamStateDto updated = room.toStateDto();
@@ -821,13 +857,20 @@ public class JamService {
         }
     }
 
-    private static void addTrackToRoomQueue(JamRoom room, TrackDto track) {
-        if (room.queue.stream().noneMatch(t -> t.id().equals(track.id()))) {
-            if (room.queue.size() >= MAX_QUEUE_SIZE) {
-                throw new IllegalArgumentException("Jam queue is full (max " + MAX_QUEUE_SIZE + " tracks)");
-            }
-            room.queue.add(track);
+    private static JamQueueItemDto createQueueItem(TrackDto track, String participantId, String displayName) {
+        return new JamQueueItemDto(UUID.randomUUID(), track, participantId, displayName, Instant.now());
+    }
+
+    private static String participantName(JamRoom room, String participantId) {
+        RoomParticipant p = room.participants.get(participantId);
+        return p != null ? p.displayName() : "Listener";
+    }
+
+    private static void addTrackToRoomQueue(JamRoom room, TrackDto track, String participantId, String displayName) {
+        if (room.queue.size() >= MAX_QUEUE_SIZE) {
+            throw new IllegalArgumentException("Jam queue is full (max " + MAX_QUEUE_SIZE + " tracks)");
         }
+        room.queue.add(createQueueItem(track, participantId, displayName));
         if (room.currentTrack == null) {
             room.currentTrack = track;
             room.positionMs = 0;
@@ -847,9 +890,17 @@ public class JamService {
         return null;
     }
 
-    private static int indexOfTrack(List<TrackDto> queue, UUID trackId) {
+    private static int indexOfTrack(List<JamQueueItemDto> queue, UUID trackId) {
         for (int i = 0; i < queue.size(); i++) {
-            if (queue.get(i).id().equals(trackId)) return i;
+            if (queue.get(i).track().id().equals(trackId)) return i;
+        }
+        return -1;
+    }
+
+    private static int indexOfQueueItem(List<JamQueueItemDto> queue, UUID queueItemId) {
+        if (queueItemId == null) return -1;
+        for (int i = 0; i < queue.size(); i++) {
+            if (queue.get(i).queueItemId().equals(queueItemId)) return i;
         }
         return -1;
     }
@@ -875,7 +926,7 @@ public class JamService {
             }
             if (baseVersion < room.version) {
                 JamStateDto latest = room.toStateDto();
-                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), null));
+                broadcast(code, new JamEventMessage("jam.state", latest, latest.participants(), "Queue changed"));
                 return latest;
             }
             mutator.accept(room);
@@ -984,7 +1035,7 @@ public class JamService {
         String hostId;
         long version = 1;
         TrackDto currentTrack;
-        final List<TrackDto> queue = new ArrayList<>();
+        final List<JamQueueItemDto> queue = new ArrayList<>();
         final List<JamSuggestionDto> suggestions = new ArrayList<>();
         JamPlaybackStatus status = JamPlaybackStatus.PAUSED;
         long positionMs = 0;

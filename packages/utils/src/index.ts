@@ -248,13 +248,21 @@ export interface JamSuggestion {
   suggestedAt: string;
 }
 
+export interface JamQueueItem {
+  queueItemId: string;
+  track: TrackSummary;
+  addedByParticipantId: string;
+  addedByName: string;
+  addedAt: string;
+}
+
 export interface JamState {
   jamId: string;
   code: string;
   version: number;
   trackId: string | null;
   currentTrack: TrackSummary | null;
-  queue: TrackSummary[];
+  queue: JamQueueItem[];
   status: JamPlaybackStatus;
   positionMs: number;
   serverTimeMs: number;

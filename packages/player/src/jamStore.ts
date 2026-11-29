@@ -44,14 +44,16 @@ export interface JamStoreState {
   lastDriftMs: number;
   playbackRate: number;
   expectedPosMs: number;
+  lastEventType: string | null;
   frameLog: JamFrameLogEntry[];
 
   connectSession: (session: JamSessionResponse, authToken: string, wsUrl?: string) => void;
   publish: (destination: string, body?: unknown) => void;
   setTrack: (trackId: string) => void;
   addToQueue: (trackId: string) => void;
-  removeFromQueue: (trackId: string) => void;
-  reorderQueue: (orderedTrackIds: string[]) => void;
+  removeFromQueue: (queueItemId: string) => void;
+  reorderQueue: (orderedQueueItemIds: string[]) => void;
+  clearQueue: () => void;
   setControlMode: (controlMode: JamControlMode) => void;
   suggestTrack: (trackId: string) => void;
   approveSuggestion: (suggestionId: string) => void;
@@ -68,6 +70,11 @@ export const useJamStore = create<JamStoreState>((set, get) => {
   let driftTimer: ReturnType<typeof setInterval> | null = null;
   let pingRefreshTimer: ReturnType<typeof setInterval> | null = null;
   let frameSeq = 0;
+  let pendingQueueIntent:
+    | { kind: 'remove'; queueItemId: string }
+    | { kind: 'reorder'; orderedQueueItemIds: string[] }
+    | { kind: 'clear' }
+    | null = null;
 
   const appendFrameLog = (dir: 'OUT' | 'IN', destination: string, detail: string) => {
     const entry: JamFrameLogEntry = {
@@ -125,8 +132,9 @@ export const useJamStore = create<JamStoreState>((set, get) => {
 
     const { clockOffsetMs } = get();
     const player = usePlayerStore.getState();
+    const queueTracks = state.queue.map((item) => item.track);
     const trackIndex = state.currentTrack
-      ? state.queue.findIndex((t) => t.id === state.currentTrack?.id)
+      ? queueTracks.findIndex((t) => t.id === state.currentTrack?.id)
       : -1;
     const trackChanged = player.currentTrack?.id !== state.currentTrack?.id;
     const serverNowMs = Date.now() + clockOffsetMs;
@@ -136,7 +144,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
       // Scheduled start: preload/position track in paused state and start at exact scheduled moment
       const startSec = state.positionMs / 1000;
       player.applyExternalState({
-        queue: state.queue,
+        queue: queueTracks,
         currentIndex: trackIndex,
         track: state.currentTrack,
         status: 'paused',
@@ -163,7 +171,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
 
     set({ expectedPosMs: expectedMs });
     player.applyExternalState({
-      queue: state.queue,
+      queue: queueTracks,
       currentIndex: trackIndex,
       track: state.currentTrack,
       status: targetStatus,
@@ -319,6 +327,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     lastDriftMs: 0,
     playbackRate: 1.0,
     expectedPosMs: 0,
+    lastEventType: null,
     frameLog: [],
 
     connectSession: (session, authToken, wsUrl = '/ws') => {
@@ -400,8 +409,44 @@ export const useJamStore = create<JamStoreState>((set, get) => {
                   });
                   void stompClient.deactivate();
                 } else {
-                  set({ jamState: event.state });
+                  const prevVersion = get().jamState?.version ?? null;
+                  set({ jamState: event.state, lastEventType: event.type });
                   applyJamStateToPlayer(event.state);
+
+                  if (prevVersion !== null && event.state.version > prevVersion + 1 && event.type !== 'jam.join') {
+                    get().resyncFromSnapshot();
+                  }
+
+                  if (pendingQueueIntent) {
+                    const intent = pendingQueueIntent;
+                    pendingQueueIntent = null;
+                    if (event.message === 'Queue changed') {
+                      if (
+                        intent.kind === 'remove' &&
+                        event.state.queue.some((q) => q.queueItemId === intent.queueItemId)
+                      ) {
+                        get().publish(`/app/jam.${event.state.code}.queue.remove`, {
+                          baseVersion: event.state.version,
+                          queueItemId: intent.queueItemId,
+                        });
+                      } else if (
+                        intent.kind === 'reorder' &&
+                        intent.orderedQueueItemIds.length === event.state.queue.length &&
+                        intent.orderedQueueItemIds.every((id) =>
+                          event.state!.queue.some((q) => q.queueItemId === id),
+                        )
+                      ) {
+                        get().publish(`/app/jam.${event.state.code}.queue.reorder`, {
+                          baseVersion: event.state.version,
+                          orderedQueueItemIds: intent.orderedQueueItemIds,
+                        });
+                      } else if (intent.kind === 'clear' && event.state.queue.length > 0) {
+                        get().publish(`/app/jam.${event.state.code}.queue.clear`, {
+                          baseVersion: event.state.version,
+                        });
+                      }
+                    }
+                  }
                 }
               }
               if (event.message) {
@@ -490,18 +535,29 @@ export const useJamStore = create<JamStoreState>((set, get) => {
       publish(`/app/jam.${jamState.code}.queue.add`, { baseVersion: jamState.version, trackId });
     },
 
-    removeFromQueue: (trackId) => {
+    removeFromQueue: (queueItemId) => {
       const { jamState, publish } = get();
       if (!jamState) return;
-      publish(`/app/jam.${jamState.code}.queue.remove`, { baseVersion: jamState.version, trackId });
+      pendingQueueIntent = { kind: 'remove', queueItemId };
+      publish(`/app/jam.${jamState.code}.queue.remove`, { baseVersion: jamState.version, queueItemId });
     },
 
-    reorderQueue: (orderedTrackIds) => {
+    reorderQueue: (orderedQueueItemIds) => {
       const { jamState, publish } = get();
       if (!jamState) return;
+      pendingQueueIntent = { kind: 'reorder', orderedQueueItemIds };
       publish(`/app/jam.${jamState.code}.queue.reorder`, {
         baseVersion: jamState.version,
-        orderedTrackIds,
+        orderedQueueItemIds,
+      });
+    },
+
+    clearQueue: () => {
+      const { jamState, publish } = get();
+      if (!jamState) return;
+      pendingQueueIntent = { kind: 'clear' };
+      publish(`/app/jam.${jamState.code}.queue.clear`, {
+        baseVersion: jamState.version,
       });
     },
 
@@ -586,6 +642,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
         lastDriftMs: 0,
         playbackRate: 1.0,
         expectedPosMs: 0,
+        lastEventType: null,
         frameLog: [],
       });
     },
