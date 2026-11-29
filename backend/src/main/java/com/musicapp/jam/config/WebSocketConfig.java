@@ -1,43 +1,79 @@
 package com.musicapp.jam.config;
 
+import com.musicapp.common.config.OriginValidator;
 import com.musicapp.jam.security.JamStompAuthInterceptor;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
+import org.springframework.web.socket.server.HandshakeInterceptor;
 
-import java.util.Arrays;
+import java.util.Map;
 
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private static final Logger log = LoggerFactory.getLogger(WebSocketConfig.class);
+
     private final JamStompAuthInterceptor authInterceptor;
-    private final String[] allowedOrigins;
+    private final OriginValidator originValidator;
 
     public WebSocketConfig(
             JamStompAuthInterceptor authInterceptor,
-            @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:4173}") String allowedOriginsRaw
+            OriginValidator originValidator
     ) {
         this.authInterceptor = authInterceptor;
-        this.allowedOrigins = Arrays.stream(allowedOriginsRaw.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toArray(String[]::new);
+        this.originValidator = originValidator;
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        String[] patterns = originValidator.getAllowedOriginPatterns();
+        HandshakeInterceptor strictOriginInterceptor = new HandshakeInterceptor() {
+            @Override
+            public boolean beforeHandshake(
+                    ServerHttpRequest request,
+                    ServerHttpResponse response,
+                    WebSocketHandler wsHandler,
+                    Map<String, Object> attributes
+            ) {
+                String origin = request.getHeaders().getOrigin();
+                if (origin != null && !origin.isBlank() && !originValidator.isAllowedOrigin(origin)) {
+                    log.warn("Rejected WebSocket handshake from disallowed origin={}", origin);
+                    response.setStatusCode(HttpStatus.FORBIDDEN);
+                    return false;
+                }
+                return true;
+            }
+
+            @Override
+            public void afterHandshake(
+                    ServerHttpRequest request,
+                    ServerHttpResponse response,
+                    WebSocketHandler wsHandler,
+                    Exception exception
+            ) {
+            }
+        };
+
         registry.addEndpoint("/ws")
-                .setAllowedOrigins(allowedOrigins)
+                .setAllowedOriginPatterns(patterns)
+                .addInterceptors(strictOriginInterceptor)
                 .withSockJS();
         registry.addEndpoint("/ws")
-                .setAllowedOrigins(allowedOrigins);
+                .setAllowedOriginPatterns(patterns)
+                .addInterceptors(strictOriginInterceptor);
     }
 
     @Override

@@ -2,13 +2,16 @@ package com.musicapp.auth.controller;
 
 import com.musicapp.auth.dto.AuthDtos.*;
 import com.musicapp.auth.service.AuthService;
-import com.musicapp.common.exception.UnauthorizedException;
+import com.musicapp.common.config.OriginValidator;
+import com.musicapp.common.exception.ForbiddenException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,13 +21,13 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.util.Arrays;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/auth")
 @Tag(name = "Authentication", description = "Register, login, refresh, and logout endpoints")
 public class AuthController {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     public static final String REFRESH_COOKIE_NAME = "refresh_token";
     public static final String CLIENT_TYPE_HEADER = "X-Client-Type";
@@ -32,23 +35,20 @@ public class AuthController {
     public static final String CSRF_HEADER_VALUE = "OpenWave";
 
     private final AuthService authService;
+    private final OriginValidator originValidator;
     private final long refreshTtlSeconds;
     private final boolean cookieSecure;
-    private final Set<String> allowedOrigins;
 
     public AuthController(
             AuthService authService,
+            OriginValidator originValidator,
             @Value("${app.jwt.refresh-ttl-seconds:2592000}") long refreshTtlSeconds,
-            @Value("${app.jwt.cookie-secure:false}") boolean cookieSecure,
-            @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:4173}") String allowedOriginsRaw
+            @Value("${app.jwt.cookie-secure:false}") boolean cookieSecure
     ) {
         this.authService = authService;
+        this.originValidator = originValidator;
         this.refreshTtlSeconds = refreshTtlSeconds;
         this.cookieSecure = cookieSecure;
-        this.allowedOrigins = Arrays.stream(allowedOriginsRaw.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .collect(Collectors.toSet());
     }
 
     @PostMapping("/register")
@@ -145,28 +145,28 @@ public class AuthController {
     private void enforceCookieCsrf(HttpServletRequest request) {
         String customHeader = request.getHeader(CSRF_HEADER_NAME);
         if (!CSRF_HEADER_VALUE.equals(customHeader)) {
-            throw new UnauthorizedException("Missing CSRF header");
+            log.warn("CSRF rejection on {} {}: missing X-Requested-With header", request.getMethod(), request.getRequestURI());
+            throw new ForbiddenException("missing X-Requested-With header");
         }
         String origin = request.getHeader("Origin");
-        if (origin != null && !origin.isBlank() && !isAllowedOrigin(origin)) {
-            throw new UnauthorizedException("Untrusted request origin");
+        if (origin != null && !origin.isBlank() && !originValidator.isAllowedOrigin(origin)) {
+            log.warn("Origin rejection on {} {}: origin not allowed ({})", request.getMethod(), request.getRequestURI(), origin);
+            throw new ForbiddenException("origin not allowed");
         }
         String referer = request.getHeader("Referer");
         if ((origin == null || origin.isBlank()) && referer != null && !referer.isBlank()) {
             try {
                 URI uri = URI.create(referer);
                 String refOrigin = uri.getScheme() + "://" + uri.getAuthority();
-                if (!isAllowedOrigin(refOrigin)) {
-                    throw new UnauthorizedException("Untrusted request referer");
+                if (!originValidator.isAllowedOrigin(refOrigin)) {
+                    log.warn("Referer rejection on {} {}: origin not allowed ({})", request.getMethod(), request.getRequestURI(), refOrigin);
+                    throw new ForbiddenException("origin not allowed");
                 }
             } catch (IllegalArgumentException ex) {
-                throw new UnauthorizedException("Invalid referer header");
+                log.warn("Referer rejection on {} {}: malformed referer", request.getMethod(), request.getRequestURI());
+                throw new ForbiddenException("origin not allowed");
             }
         }
-    }
-
-    private boolean isAllowedOrigin(String origin) {
-        return allowedOrigins.contains(origin);
     }
 
     private static boolean isNativeClient(String clientType) {

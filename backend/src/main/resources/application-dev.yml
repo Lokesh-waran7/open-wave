@@ -1,0 +1,4 @@
+# Dev-only configuration (never active in production)
+openwave:
+  dev:
+    allow-private-lan-origins: ${OPENWAVE_DEV_ALLOW_PRIVATE_LAN_ORIGINS:true}

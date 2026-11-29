@@ -56,6 +56,8 @@ app:
       batch-size: 30
 
 openwave:
+  dev:
+    allow-private-lan-origins: false
   catalog:
     genre-denylist: ${OPENWAVE_CATALOG_GENRE_DENYLIST:intro,logo,loop,production,idm,sfx,jingle,stinger,background}
     genre-min-count: ${OPENWAVE_CATALOG_GENRE_MIN_COUNT:2}

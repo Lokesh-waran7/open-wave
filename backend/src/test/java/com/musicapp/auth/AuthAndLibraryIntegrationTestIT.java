@@ -80,9 +80,10 @@ class AuthAndLibraryIntegrationTestIT {
         assertThat(refreshCookie).isNotNull();
         assertThat(refreshCookie.isHttpOnly()).isTrue();
 
-        // Missing CSRF header must be rejected
+        // Missing CSRF header must be rejected with 403 JSON
         mockMvc.perform(post("/api/v1/auth/refresh").cookie(refreshCookie))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("missing X-Requested-With header"));
 
         // Valid cookie + CSRF header rotates token
         MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")

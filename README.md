@@ -70,3 +70,17 @@ Flyway automatically applies `V1__init_schema.sql` and `V2__search_indexes.sql`.
 - **Development**: `apps/web/vite.config.ts` proxies `/api` to `http://localhost:8080`, so the web app and API share the `http://localhost:5173` origin. This lets the `HttpOnly; SameSite=Lax; Path=/api/v1/auth` refresh cookie work without cross-origin cookie issues.
 - **Production**: Deploy behind a same-site reverse proxy/rewrite (for example Cloudflare Pages/Workers routing `/api/*` to the Spring Boot origin) or use sibling subdomains (`app.yourdomain.com` + `api.yourdomain.com` with `AUTH_COOKIE_SECURE=true`).
 - **Required env var**: Set `JWT_SECRET` in `.env` (at least 32 random characters).
+
+### Testing on a Phone Over Local Wi-Fi (Dev Only)
+1. Ensure `.env` has `AUTH_COOKIE_SECURE=false` so the `HttpOnly` refresh cookie works over plain `http://` on your LAN.
+2. Start the backend with the `dev` profile (which enables `openwave.dev.allow-private-lan-origins=true` for RFC1918 IPs `192.168.x.x`, `10.x.x.x`, `172.16-31.x.x` on ports `5173` and `4173` for both REST CORS/CSRF and Jam WebSockets; never enable `dev` in production):
+   ```powershell
+   cd backend
+   mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
+   ```
+   *(Alternatively, keep the default profile and explicitly list your PC's LAN URL in `CORS_ALLOWED_ORIGINS`, e.g. `CORS_ALLOWED_ORIGINS=http://localhost:5173,http://192.168.1.84:5173`.)*
+3. Start Vite exposed on your LAN:
+   ```powershell
+   corepack pnpm --filter @music/web dev -- --host
+   ```
+4. Open `http://<YOUR-PC-LAN-IP>:5173` on your phone (on the same Wi-Fi).
