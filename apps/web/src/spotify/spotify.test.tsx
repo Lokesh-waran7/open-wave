@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { generateCodeChallenge, generateCodeVerifier } from './pkce';
 import { SpotifyApiError, searchSpotifyTracks } from './spotifyClient';
@@ -137,5 +137,76 @@ describe('Spotify PKCE and client (Part 1)', () => {
     expect(openLink).toHaveAttribute('href', 'https://open.spotify.com/track/sp-2');
     expect(openLink).toHaveAttribute('target', '_blank');
     expect(openLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('shows Connect card when disconnected and reload notice after reload', async () => {
+    useSpotifyStore.setState({
+      accessToken: null,
+      status: 'disconnected',
+      wasDisconnectedByReload: false,
+      error: null,
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <SpotifySettingsSection />
+        <SpotifySearchSection query="anirudh" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText(/Connect Spotify to search its catalog/i)).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /Connect Spotify/i })).toHaveLength(2);
+
+    act(() => {
+      useSpotifyStore.setState({ wasDisconnectedByReload: true });
+    });
+    rerender(
+      <MemoryRouter>
+        <SpotifySettingsSection />
+        <SpotifySearchSection query="anirudh" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText(/Spotify disconnected after reload\. Connect again\./i)).toHaveLength(2);
+  });
+
+  it('still shows Spotify results when connected even if OpenWave search has 0 results', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tracks: {
+            items: [
+              {
+                id: 'sp-anirudh',
+                name: 'Why This Kolaveri Di',
+                duration_ms: 260000,
+                artists: [{ name: 'Anirudh Ravichander' }],
+                album: { name: '3', images: [] },
+                external_urls: { spotify: 'https://open.spotify.com/track/sp-anirudh' },
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    useSpotifyStore.setState({ accessToken: 'mem-token', status: 'connected', error: null });
+
+    render(
+      <MemoryRouter>
+        <div>
+          <h2>Tracks (0)</h2>
+          <p>No matching tracks.</p>
+          <SpotifySearchSection query="anirudh" />
+        </div>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Why This Kolaveri Di')).toBeInTheDocument();
+    });
+    expect(screen.getByText('From Spotify')).toBeInTheDocument();
   });
 });

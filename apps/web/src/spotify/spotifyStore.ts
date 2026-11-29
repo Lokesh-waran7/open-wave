@@ -4,6 +4,7 @@ import { generateCodeChallenge, generateCodeVerifier, generateOAuthState } from 
 
 const PKCE_VERIFIER_SESSION_KEY = 'openwave_spotify_pkce_verifier';
 const PKCE_STATE_SESSION_KEY = 'openwave_spotify_pkce_state';
+const WAS_CONNECTED_SESSION_KEY = 'openwave_spotify_was_connected';
 
 export type SpotifyConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -13,11 +14,14 @@ export interface SpotifyStoreState {
   expiresAtMs: number | null;
   status: SpotifyConnectionStatus;
   error: string | null;
+  wasDisconnectedByReload: boolean;
+  lastStatusCode: number | null;
 
   connect: () => Promise<void>;
   handleCallback: (code: string | null, state: string | null, oauthError: string | null) => Promise<boolean>;
   disconnect: () => void;
   markUnauthorized: (message?: string) => void;
+  setLastStatusCode: (code: number | null) => void;
   clearError: () => void;
 }
 
@@ -39,6 +43,9 @@ let state: SpotifyStoreState = {
   expiresAtMs: null,
   status: 'disconnected',
   error: null,
+  wasDisconnectedByReload:
+    typeof window !== 'undefined' && window.sessionStorage.getItem(WAS_CONNECTED_SESSION_KEY) === '1',
+  lastStatusCode: null,
 
   connect: async () => {
     if (!SPOTIFY_CLIENT_ID) {
@@ -141,7 +148,7 @@ let state: SpotifyStoreState = {
           res.status === 403
             ? 'Spotify beta is limited to invited testers'
             : 'Could not complete Spotify sign-in. Please try again.';
-        setState({ accessToken: null, expiresAtMs: null, status: 'error', error: message });
+        setState({ accessToken: null, expiresAtMs: null, status: 'error', error: message, lastStatusCode: res.status });
         return false;
       }
 
@@ -152,16 +159,20 @@ let state: SpotifyStoreState = {
           expiresAtMs: null,
           status: 'error',
           error: 'Spotify did not return an access token.',
+          lastStatusCode: res.status,
         });
         return false;
       }
 
       const expiresInMs = (payload.expires_in ?? 3600) * 1000;
+      sessionStorage.setItem(WAS_CONNECTED_SESSION_KEY, '1');
       setState({
         accessToken: payload.access_token,
         expiresAtMs: Date.now() + expiresInMs,
         status: 'connected',
         error: null,
+        wasDisconnectedByReload: false,
+        lastStatusCode: res.status,
       });
       return true;
     } catch {
@@ -178,11 +189,13 @@ let state: SpotifyStoreState = {
   disconnect: () => {
     sessionStorage.removeItem(PKCE_STATE_SESSION_KEY);
     sessionStorage.removeItem(PKCE_VERIFIER_SESSION_KEY);
+    sessionStorage.removeItem(WAS_CONNECTED_SESSION_KEY);
     setState({
       accessToken: null,
       expiresAtMs: null,
       status: 'disconnected',
       error: null,
+      wasDisconnectedByReload: false,
     });
   },
 
@@ -192,8 +205,11 @@ let state: SpotifyStoreState = {
       expiresAtMs: null,
       status: 'error',
       error: message,
+      lastStatusCode: 401,
     });
   },
+
+  setLastStatusCode: (lastStatusCode) => setState({ lastStatusCode }),
 
   clearError: () => setState({ error: null }),
 };

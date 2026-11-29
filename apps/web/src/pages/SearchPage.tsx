@@ -145,12 +145,6 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
             )}
           </section>
 
-          {SpotifySearchSection && (
-            <Suspense fallback={null}>
-              <SpotifySearchSection query={debounced} />
-            </Suspense>
-          )}
-
           {artists.length > 0 && (
             <section>
               <h2 className="mb-3 text-base font-bold">Artists ({artists.length})</h2>
@@ -191,6 +185,11 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
             </section>
           )}
         </div>
+      )}
+      {SpotifySearchSection && (
+        <Suspense fallback={null}>
+          <SpotifySearchSection query={debounced} />
+        </Suspense>
       )}
     </div>
   );

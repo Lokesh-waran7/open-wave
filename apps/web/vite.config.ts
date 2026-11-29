@@ -1,19 +1,32 @@
+import path from 'node:path';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { workboxConfig } from './src/pwaConfig';
 
-export default defineConfig({
-  define: {
-    global: 'globalThis',
-    __SPOTIFY_BETA_ENABLED__: JSON.stringify(
-      process.env.SPOTIFY_BETA_ENABLED === 'true' || process.env.VITE_SPOTIFY_BETA_ENABLED === 'true',
-    ),
-    __SPOTIFY_CLIENT_ID__: JSON.stringify(
-      process.env.SPOTIFY_CLIENT_ID || process.env.VITE_SPOTIFY_CLIENT_ID || '',
-    ),
-  },
+const rootEnvDir = path.resolve(__dirname, '../..');
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, rootEnvDir, '');
+  const spotifyBetaEnabled =
+    (process.env.SPOTIFY_BETA_ENABLED ?? env.SPOTIFY_BETA_ENABLED) === 'true' ||
+    (process.env.VITE_SPOTIFY_BETA_ENABLED ?? env.VITE_SPOTIFY_BETA_ENABLED) === 'true';
+  const spotifyClientId =
+    process.env.SPOTIFY_CLIENT_ID ||
+    env.SPOTIFY_CLIENT_ID ||
+    process.env.VITE_SPOTIFY_CLIENT_ID ||
+    env.VITE_SPOTIFY_CLIENT_ID ||
+    '';
+
+  return {
+    envDir: rootEnvDir,
+    define: {
+      global: 'globalThis',
+      __SPOTIFY_BETA_ENABLED__: JSON.stringify(spotifyBetaEnabled),
+      __SPOTIFY_CLIENT_ID__: JSON.stringify(spotifyClientId),
+    },
   plugins: [
     react(),
     tailwindcss(),
@@ -53,10 +66,11 @@ export default defineConfig({
       },
     },
   },
-  test: {
-    environment: 'jsdom',
-    globals: true,
-    setupFiles: ['./src/testSetup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
-  },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: ['./src/testSetup.ts'],
+      include: ['src/**/*.test.{ts,tsx}'],
+    },
+  };
 });

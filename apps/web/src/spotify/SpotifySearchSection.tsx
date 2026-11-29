@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ExternalLink, Music } from 'lucide-react';
 import { SpotifyApiError, searchSpotifyTracks, type SpotifyTrackItem } from './spotifyClient';
 import { SpotifyIcon } from './SpotifyIcon';
@@ -11,7 +10,12 @@ interface SpotifySearchSectionProps {
 
 export function SpotifySearchSection({ query }: SpotifySearchSectionProps) {
   const accessToken = useSpotifyStore((s) => s.accessToken);
+  const status = useSpotifyStore((s) => s.status);
+  const wasDisconnectedByReload = useSpotifyStore((s) => s.wasDisconnectedByReload);
+  const storeError = useSpotifyStore((s) => s.error);
+  const connect = useSpotifyStore((s) => s.connect);
   const markUnauthorized = useSpotifyStore((s) => s.markUnauthorized);
+  const setLastStatusCode = useSpotifyStore((s) => s.setLastStatusCode);
 
   const [items, setItems] = useState<SpotifyTrackItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,11 +43,13 @@ export function SpotifySearchSection({ query }: SpotifySearchSectionProps) {
     searchSpotifyTracks(trimmed, accessToken, controller.signal)
       .then((results) => {
         if (controller.signal.aborted) return;
+        setLastStatusCode(200);
         setItems(results);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err instanceof SpotifyApiError) {
+          setLastStatusCode(err.status);
           setErrorMessage(err.message);
           if (err.kind === 'unauthorized') {
             setNeedsReconnect(true);
@@ -52,6 +58,7 @@ export function SpotifySearchSection({ query }: SpotifySearchSectionProps) {
             setRateLimitUntilMs(Date.now() + err.retryAfterSec * 1000);
           }
         } else {
+          setLastStatusCode(null);
           setErrorMessage('Could not load Spotify results.');
         }
         setItems([]);
@@ -63,10 +70,45 @@ export function SpotifySearchSection({ query }: SpotifySearchSectionProps) {
       });
 
     return () => controller.abort();
-  }, [accessToken, markUnauthorized, query, rateLimitUntilMs]);
+  }, [accessToken, markUnauthorized, query, rateLimitUntilMs, setLastStatusCode]);
 
-  if (!accessToken && !needsReconnect && !errorMessage) {
-    return null;
+  if (!accessToken) {
+    const promptMessage = wasDisconnectedByReload
+      ? 'Spotify disconnected after reload. Connect again.'
+      : needsReconnect
+        ? 'Spotify session expired. Connect again.'
+        : 'Connect Spotify to search its catalog';
+
+    return (
+      <section
+        aria-label="From Spotify"
+        className="min-w-0 max-w-full space-y-3 rounded-2xl border border-[#1DB954]/30 bg-[#1DB954]/5 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <SpotifyIcon className="h-5 w-5 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold">From Spotify</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">{promptMessage}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={status === 'connecting'}
+            onClick={() => void connect()}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-[#1DB954] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1aa34a] disabled:opacity-50"
+          >
+            <SpotifyIcon className="h-4 w-4 text-white" />
+            <span>{status === 'connecting' ? 'Connecting...' : 'Connect Spotify'}</span>
+          </button>
+        </div>
+        {storeError && (
+          <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+            {storeError}
+          </p>
+        )}
+      </section>
+    );
   }
 
   return (
@@ -94,19 +136,11 @@ export function SpotifySearchSection({ query }: SpotifySearchSectionProps) {
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/15 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
         >
           <span>{errorMessage}</span>
-          {needsReconnect && (
-            <Link
-              to="/settings"
-              className="inline-flex min-h-[36px] items-center rounded-lg bg-[#1DB954] px-3 py-1 font-semibold text-white hover:bg-[#1aa34a]"
-            >
-              Reconnect in Settings
-            </Link>
-          )}
         </div>
       )}
 
       {!loading && !errorMessage && query.trim() && items.length === 0 && (
-        <p className="text-xs text-slate-500">No Spotify tracks found for &ldquo;{query.trim()}&rdquo;.</p>
+        <p className="text-xs text-slate-500">No Spotify results</p>
       )}
 
       {items.length > 0 && (
