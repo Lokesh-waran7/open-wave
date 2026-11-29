@@ -204,10 +204,13 @@ class JamServiceTest {
         assertThatThrownBy(() -> shortGraceService.endJam(code, guest1))
                 .isInstanceOf(UnauthorizedException.class);
 
-        // Host removes ThirdGuest
+        // Host removes ThirdGuest -> ThirdGuest is blocked from rejoining during cooldown
         JamStateDto afterKick = shortGraceService.removeParticipant(code, host, guest3Session.participantId());
         assertThat(afterKick.participants()).extracting(p -> p.participantId())
                 .doesNotContain(guest3Session.participantId());
+        assertThatThrownBy(() -> shortGraceService.joinJam(code, null, new JoinJamRequest("ThirdGuest")))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("removed");
 
         // Host disconnects and grace expires -> transfers host to longest-present remaining participant (FirstGuest)
         shortGraceService.handleDisconnect(code, hostSession.participantId());

@@ -76,11 +76,15 @@ class CatalogServiceTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(trackRepository.findDistinctGenres(TrackStatus.ACTIVE))
                 .thenReturn(List.of("ambient", "electronic"));
+        when(trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
+                eq(TrackStatus.ACTIVE), eq("Tamil"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
 
         HomeResponse home = catalogService.getHome(0, 10);
 
         assertThat(home.featuredTracks().items()).hasSize(1);
         assertThat(home.genres()).containsExactly("ambient", "electronic");
+        assertThat(home.tamilTracks().items()).isEmpty();
     }
 
     @Test

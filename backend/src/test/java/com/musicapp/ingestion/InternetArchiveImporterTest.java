@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -182,8 +183,46 @@ class InternetArchiveImporterTest {
         mockServer.verify();
     }
 
+    @Test
+    void fetchTracks_enforcesPerItemTrackCapAndDenylist() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer localServer = MockRestServiceServer.bindTo(builder).build();
+        InternetArchiveImporter cappedImporter = new InternetArchiveImporter(
+                builder, true, "https://archive.org", 60, 300, 2, 50, "OpenWave/1.0", 0L, "blocked-item"
+        );
+
+        localServer.expect(ExpectedCount.between(1, 5), requestTo(containsString("https://archive.org/advancedsearch.php")))
+                .andRespond(withSuccess("""
+                        {
+                          "response": {
+                            "docs": [
+                              { "identifier": "blocked-item", "language": "tam", "licenseurl": "https://creativecommons.org/licenses/by/4.0/" },
+                              { "identifier": "multi-item", "language": "tam", "licenseurl": "https://creativecommons.org/licenses/by/4.0/" }
+                            ]
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        localServer.expect(requestTo("https://archive.org/metadata/multi-item"))
+                .andRespond(withSuccess("""
+                        {
+                          "metadata": { "identifier": "multi-item", "title": "Tamil Album", "language": "tam", "licenseurl": "https://creativecommons.org/licenses/by/4.0/" },
+                          "files": [
+                            { "name": "t1.mp3", "format": "MP3", "length": "90" },
+                            { "name": "t2.mp3", "format": "MP3", "length": "90" },
+                            { "name": "t3.mp3", "format": "MP3", "length": "90" }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        List<IngestedTrackData> tracks = cappedImporter.fetchTracks(60);
+        assertThat(tracks).hasSize(2);
+        assertThat(tracks).allSatisfy(t -> assertThat(t.language()).isEqualTo("Tamil"));
+        localServer.verify();
+    }
+
     private void mockDiscoveryResponse(String json) {
-        mockServer.expect(requestTo(containsString("https://archive.org/advancedsearch.php")))
+        mockServer.expect(ExpectedCount.between(1, 5), requestTo(containsString("https://archive.org/advancedsearch.php")))
                 .andExpect(header(HttpHeaders.USER_AGENT, "OpenWave/1.0"))
                 .andRespond(withSuccess(json, MediaType.APPLICATION_JSON));
     }

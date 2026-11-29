@@ -32,28 +32,40 @@ class JamendoImporterTest {
                 "test-client-id",
                 "https://api.jamendo.com/v3.0",
                 200,
-                "tamil,hindi",
+                "hindi",
+                "tamil",
                 2
         );
     }
 
     @Test
-    void fetchTracks_runsBaselineAndPaginatedTagsWithDeduplicationAndErrorResilience() {
-        // Baseline request (no tags param, offset=0, limit=2)
+    void fetchTracks_runsBaselineLangAndPaginatedTagsWithDeduplicationAndErrorResilience() {
+        // 1. Baseline request (no fuzzytags, no lang)
         mockServer.expect(requestTo(allOf(
                         containsString("/tracks/"),
                         containsString("limit=2"),
                         containsString("offset=0"),
-                        not(containsString("tags="))
+                        not(containsString("fuzzytags=")),
+                        not(containsString("lang="))
                 )))
                 .andRespond(withSuccess(trackResultsJson(
                         trackJson("100", "Global Hit", "electronic"),
                         trackJson("101", "Shared Track", "")
                 ), MediaType.APPLICATION_JSON));
 
-        // Tag: tamil page 0 (returns 2 items -> triggers page 1)
+        // 2. Vocal-language Tamil filter (lang=ta, returns 1 item -> stops pagination)
         mockServer.expect(requestTo(allOf(
-                        containsString("tags=tamil"),
+                        containsString("lang=ta"),
+                        containsString("vocalinstrumental=vocal"),
+                        containsString("offset=0")
+                )))
+                .andRespond(withSuccess(trackResultsJson(
+                        trackJson("150", "Tamil Vocal Track", "")
+                ), MediaType.APPLICATION_JSON));
+
+        // 3. Tamil tag: tamil page 0 (returns 2 items -> triggers page 1)
+        mockServer.expect(requestTo(allOf(
+                        containsString("fuzzytags=tamil"),
                         containsString("offset=0"),
                         containsString("limit=2")
                 )))
@@ -62,9 +74,9 @@ class JamendoImporterTest {
                         trackJson("201", "Chennai Beat", "")
                 ), MediaType.APPLICATION_JSON));
 
-        // Tag: tamil page 1 (returns 1 item -> stops pagination)
+        // 4. Tamil tag: tamil page 1 (returns 1 item -> stops pagination)
         mockServer.expect(requestTo(allOf(
-                        containsString("tags=tamil"),
+                        containsString("fuzzytags=tamil"),
                         containsString("offset=2"),
                         containsString("limit=2")
                 )))
@@ -72,25 +84,28 @@ class JamendoImporterTest {
                         trackJson("202", "Madurai Breeze", "fusion")
                 ), MediaType.APPLICATION_JSON));
 
-        // Tag: hindi page 0 fails with 429; remaining flow continues safely
+        // 5. Indian tag: hindi page 0 fails with 429; remaining flow continues safely
         mockServer.expect(requestTo(allOf(
-                        containsString("tags=hindi"),
+                        containsString("fuzzytags=hindi"),
                         containsString("offset=0")
                 )))
                 .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
         List<IngestedTrackData> tracks = importer.fetchTracks(2);
 
-        assertThat(tracks).hasSize(4);
+        assertThat(tracks).hasSize(5);
         assertThat(tracks).extracting(IngestedTrackData::externalTrackId)
-                .containsExactly("100", "101", "201", "202");
+                .containsExactly("100", "101", "150", "201", "202");
 
         // Baseline track keeps its existing genre
         assertThat(tracks.get(0).genre()).isEqualTo("electronic");
+        // Vocal Tamil track gets language=Tamil
+        assertThat(tracks.get(2).language()).isEqualTo("Tamil");
         // Tag-discovered track without genre preserves matched tag cleanly
-        assertThat(tracks.get(2).genre()).isEqualTo("Tamil");
+        assertThat(tracks.get(3).genre()).isEqualTo("Tamil");
+        assertThat(tracks.get(3).language()).isEqualTo("Tamil");
         // Tag-discovered track with existing genre does not overwrite it
-        assertThat(tracks.get(3).genre()).isEqualTo("fusion");
+        assertThat(tracks.get(4).genre()).isEqualTo("fusion");
 
         mockServer.verify();
     }
