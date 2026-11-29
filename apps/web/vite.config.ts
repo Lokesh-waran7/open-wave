@@ -7,6 +7,12 @@ import { workboxConfig } from './src/pwaConfig';
 export default defineConfig({
   define: {
     global: 'globalThis',
+    __SPOTIFY_BETA_ENABLED__: JSON.stringify(
+      process.env.SPOTIFY_BETA_ENABLED === 'true' || process.env.VITE_SPOTIFY_BETA_ENABLED === 'true',
+    ),
+    __SPOTIFY_CLIENT_ID__: JSON.stringify(
+      process.env.SPOTIFY_CLIENT_ID || process.env.VITE_SPOTIFY_CLIENT_ID || '',
+    ),
   },
   plugins: [
     react(),

@@ -84,3 +84,13 @@ Flyway automatically applies `V1__init_schema.sql` and `V2__search_indexes.sql`.
    corepack pnpm --filter @music/web dev -- --host
    ```
 4. Open `http://<YOUR-PC-LAN-IP>:5173` on your phone (on the same Wi-Fi).
+
+## Spotify Private Beta (Optional, Disabled by Default)
+- Controlled by `SPOTIFY_BETA_ENABLED=false` (default) and `SPOTIFY_CLIENT_ID` (no client secret is ever used or stored).
+- Uses Spotify **Development Mode** (limited to up to 5 manually invited testers in the Spotify Developer Dashboard) with Authorization Code + PKCE in the browser and **in-memory-only** access tokens.
+- Register `http://127.0.0.1:5173/spotify/callback` as the Redirect URI in the Spotify Developer Dashboard.
+- **Important**: You must open OpenWave at `http://127.0.0.1:5173` to connect Spotify (`localhost` is rejected by Spotify's loopback rules, and connecting from a phone over LAN is unsupported).
+- Enable locally when running Vite:
+  ```powershell
+  $env:SPOTIFY_BETA_ENABLED='true'; $env:SPOTIFY_CLIENT_ID='<your-client-id>'; corepack pnpm --filter @music/web dev -- --host 127.0.0.1
+  ```

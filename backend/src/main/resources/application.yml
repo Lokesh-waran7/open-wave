@@ -58,6 +58,9 @@ app:
 openwave:
   dev:
     allow-private-lan-origins: false
+  spotify:
+    beta-enabled: ${SPOTIFY_BETA_ENABLED:false}
+    client-id: ${SPOTIFY_CLIENT_ID:}
   catalog:
     genre-denylist: ${OPENWAVE_CATALOG_GENRE_DENYLIST:intro,logo,loop,production,idm,sfx,jingle,stinger,background}
     genre-min-count: ${OPENWAVE_CATALOG_GENRE_MIN_COUNT:2}
