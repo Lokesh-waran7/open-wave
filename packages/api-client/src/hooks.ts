@@ -55,11 +55,12 @@ export function useSearchQuery(
   size = 20,
   client: MusicApiClient = defaultApiClient,
   language?: string,
+  contentType?: string,
 ): UseQueryResult<SearchResponse> {
   const trimmed = query.trim();
   return useQuery({
-    queryKey: ['search', trimmed, language ?? 'all', page, size],
-    queryFn: () => client.search(trimmed, page, size, language),
+    queryKey: ['search', trimmed, language ?? 'all', contentType ?? 'all', page, size],
+    queryFn: () => client.search(trimmed, page, size, language, contentType),
     enabled: trimmed.length > 0,
     staleTime: 30_000,
   });

@@ -16,6 +16,7 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
   const [input, setInput] = useState('');
   const [debounced, setDebounced] = useState('');
   const [language, setLanguage] = useState<string | undefined>(undefined);
+  const [contentType, setContentType] = useState<'MUSIC' | 'SPOKEN_WORD' | undefined>(undefined);
   const navigate = useNavigate();
   const { isTrackLiked, toggleLike } = useLibraryActions();
 
@@ -24,7 +25,7 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
     return () => clearTimeout(timer);
   }, [input]);
 
-  const searchQuery = useSearchQuery(debounced, 0, 20, apiClient, language);
+  const searchQuery = useSearchQuery(debounced, 0, 20, apiClient, language, contentType);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
   const setQueueAndPlay = usePlayerStore((s) => s.setQueueAndPlay);
@@ -73,6 +74,25 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
           >
             Tamil
           </button>
+          <span className="mx-1 self-center text-slate-300 dark:text-slate-700" aria-hidden="true">|</span>
+          {([
+            { label: 'All Content', value: undefined },
+            { label: 'Music', value: 'MUSIC' },
+            { label: 'Spoken Word', value: 'SPOKEN_WORD' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => setContentType(opt.value)}
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
+                contentType === opt.value
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
 

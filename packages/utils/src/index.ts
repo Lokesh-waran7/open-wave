@@ -1,4 +1,5 @@
 export type TrackSource = 'LOCAL' | 'JAMENDO' | 'AUDIUS' | 'INTERNET_ARCHIVE' | 'FMA';
+export type ContentType = 'MUSIC' | 'SPOKEN_WORD';
 
 export interface TrackSummary {
   id: string;
@@ -11,6 +12,7 @@ export interface TrackSummary {
   durationSec: number;
   genre: string | null;
   language?: string | null;
+  contentType?: ContentType;
   streamUrl: string;
   bitrate: number | null;
   licenseType: string;

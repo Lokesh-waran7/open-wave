@@ -69,13 +69,14 @@ export class MusicApiClient {
     return this.request<TrackSummary>(`/tracks/${encodeURIComponent(id)}`);
   }
 
-  async search(query: string, page = 0, size = 20, language?: string): Promise<SearchResponse> {
+  async search(query: string, page = 0, size = 20, language?: string, contentType?: string): Promise<SearchResponse> {
     const params = new URLSearchParams({
       q: query,
       page: String(page),
       size: String(size),
     });
     if (language) params.set('language', language);
+    if (contentType) params.set('contentType', contentType);
     return this.request<SearchResponse>(`/search?${params.toString()}`);
   }
 
