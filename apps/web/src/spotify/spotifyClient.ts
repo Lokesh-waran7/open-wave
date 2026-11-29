@@ -130,3 +130,53 @@ export async function searchSpotifyTracks(
       };
     });
 }
+
+export async function startSpotifyPlaybackOnDevice(
+  trackId: string,
+  deviceId: string,
+  accessToken: string,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          uris: [`spotify:track:${trackId}`],
+        }),
+      },
+    );
+  } catch {
+    throw new SpotifyApiError('network', 'Could not reach Spotify playback endpoint.');
+  }
+
+  if (response.status === 401) {
+    throw new SpotifyApiError('unauthorized', 'Spotify session expired. Please reconnect.', 401);
+  }
+  if (response.status === 403) {
+    throw new SpotifyApiError(
+      'forbidden',
+      'Spotify Premium or an invited tester account is required for playback.',
+      403,
+    );
+  }
+  if (response.status === 429) {
+    const rawRetry = response.headers.get('Retry-After');
+    const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
+    const retryAfterSec = Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : 5;
+    throw new SpotifyApiError(
+      'rate_limited',
+      `Spotify rate limit reached. Please wait ${retryAfterSec}s.`,
+      429,
+      retryAfterSec,
+    );
+  }
+  if (!response.ok && response.status !== 204) {
+    throw new SpotifyApiError('unknown', `Could not start Spotify playback (${response.status}).`, response.status);
+  }
+}

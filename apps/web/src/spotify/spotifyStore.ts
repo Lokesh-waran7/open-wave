@@ -6,23 +6,37 @@ const PKCE_VERIFIER_SESSION_KEY = 'openwave_spotify_pkce_verifier';
 const PKCE_STATE_SESSION_KEY = 'openwave_spotify_pkce_state';
 const WAS_CONNECTED_SESSION_KEY = 'openwave_spotify_was_connected';
 
+export const SPOTIFY_PLAYBACK_SCOPES = [
+  'streaming',
+  'user-read-email',
+  'user-read-private',
+  'user-modify-playback-state',
+] as const;
+
 export type SpotifyConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export interface SpotifyStoreState {
   // Access token is kept strictly in memory only (never localStorage or cookies).
   accessToken: string | null;
   expiresAtMs: number | null;
+  grantedScopes: string[];
+  isPremium: boolean | null;
   status: SpotifyConnectionStatus;
   error: string | null;
   wasDisconnectedByReload: boolean;
   lastStatusCode: number | null;
 
-  connect: () => Promise<void>;
+  connect: (options?: { forceDialog?: boolean }) => Promise<void>;
   handleCallback: (code: string | null, state: string | null, oauthError: string | null) => Promise<boolean>;
   disconnect: () => void;
   markUnauthorized: (message?: string) => void;
+  setIsPremium: (isPremium: boolean | null) => void;
   setLastStatusCode: (code: number | null) => void;
   clearError: () => void;
+}
+
+export function hasRequiredPlaybackScopes(grantedScopes: string[]): boolean {
+  return SPOTIFY_PLAYBACK_SCOPES.every((scope) => grantedScopes.includes(scope));
 }
 
 const listeners = new Set<() => void>();
@@ -41,13 +55,15 @@ function setState(partial: Partial<SpotifyStoreState>) {
 let state: SpotifyStoreState = {
   accessToken: null,
   expiresAtMs: null,
+  grantedScopes: [],
+  isPremium: null,
   status: 'disconnected',
   error: null,
   wasDisconnectedByReload:
     typeof window !== 'undefined' && window.sessionStorage.getItem(WAS_CONNECTED_SESSION_KEY) === '1',
   lastStatusCode: null,
 
-  connect: async () => {
+  connect: async (options) => {
     if (!SPOTIFY_CLIENT_ID) {
       setState({
         status: 'error',
@@ -80,7 +96,11 @@ let state: SpotifyStoreState = {
       code_challenge_method: 'S256',
       code_challenge: challenge,
       state: oauthState,
+      scope: SPOTIFY_PLAYBACK_SCOPES.join(' '),
     });
+    if (options?.forceDialog) {
+      params.set('show_dialog', 'true');
+    }
 
     window.location.assign(`https://accounts.spotify.com/authorize?${params.toString()}`);
   },
@@ -95,6 +115,8 @@ let state: SpotifyStoreState = {
       setState({
         accessToken: null,
         expiresAtMs: null,
+        grantedScopes: [],
+        isPremium: null,
         status: 'error',
         error:
           oauthError === 'access_denied'
@@ -108,6 +130,8 @@ let state: SpotifyStoreState = {
       setState({
         accessToken: null,
         expiresAtMs: null,
+        grantedScopes: [],
+        isPremium: null,
         status: 'error',
         error: 'Invalid or expired Spotify authorization state. Please try connecting again.',
       });
@@ -118,6 +142,8 @@ let state: SpotifyStoreState = {
       setState({
         accessToken: null,
         expiresAtMs: null,
+        grantedScopes: [],
+        isPremium: null,
         status: 'error',
         error: 'SPOTIFY_CLIENT_ID is not configured.',
       });
@@ -148,15 +174,29 @@ let state: SpotifyStoreState = {
           res.status === 403
             ? 'Spotify beta is limited to invited testers'
             : 'Could not complete Spotify sign-in. Please try again.';
-        setState({ accessToken: null, expiresAtMs: null, status: 'error', error: message, lastStatusCode: res.status });
+        setState({
+          accessToken: null,
+          expiresAtMs: null,
+          grantedScopes: [],
+          isPremium: null,
+          status: 'error',
+          error: message,
+          lastStatusCode: res.status,
+        });
         return false;
       }
 
-      const payload = (await res.json()) as { access_token?: string; expires_in?: number };
+      const payload = (await res.json()) as {
+        access_token?: string;
+        expires_in?: number;
+        scope?: string;
+      };
       if (!payload.access_token) {
         setState({
           accessToken: null,
           expiresAtMs: null,
+          grantedScopes: [],
+          isPremium: null,
           status: 'error',
           error: 'Spotify did not return an access token.',
           lastStatusCode: res.status,
@@ -164,11 +204,33 @@ let state: SpotifyStoreState = {
         return false;
       }
 
+      const grantedScopes = payload.scope
+        ? payload.scope.split(/\s+/).filter(Boolean)
+        : [...SPOTIFY_PLAYBACK_SCOPES];
       const expiresInMs = (payload.expires_in ?? 3600) * 1000;
       sessionStorage.setItem(WAS_CONNECTED_SESSION_KEY, '1');
+
+      // Check Premium status via /v1/me (non-fatal if unavailable)
+      let isPremium: boolean | null = null;
+      if (grantedScopes.includes('user-read-private')) {
+        try {
+          const meRes = await fetch('https://api.spotify.com/v1/me', {
+            headers: { Authorization: `Bearer ${payload.access_token}` },
+          });
+          if (meRes.ok) {
+            const me = (await meRes.json()) as { product?: string };
+            isPremium = me.product === 'premium';
+          }
+        } catch {
+          // Ignore profile fetch error; SDK account_error will also detect non-Premium
+        }
+      }
+
       setState({
         accessToken: payload.access_token,
         expiresAtMs: Date.now() + expiresInMs,
+        grantedScopes,
+        isPremium,
         status: 'connected',
         error: null,
         wasDisconnectedByReload: false,
@@ -179,6 +241,8 @@ let state: SpotifyStoreState = {
       setState({
         accessToken: null,
         expiresAtMs: null,
+        grantedScopes: [],
+        isPremium: null,
         status: 'error',
         error: 'Network error while connecting to Spotify.',
       });
@@ -193,6 +257,8 @@ let state: SpotifyStoreState = {
     setState({
       accessToken: null,
       expiresAtMs: null,
+      grantedScopes: [],
+      isPremium: null,
       status: 'disconnected',
       error: null,
       wasDisconnectedByReload: false,
@@ -203,11 +269,15 @@ let state: SpotifyStoreState = {
     setState({
       accessToken: null,
       expiresAtMs: null,
+      grantedScopes: [],
+      isPremium: null,
       status: 'error',
       error: message,
       lastStatusCode: 401,
     });
   },
+
+  setIsPremium: (isPremium) => setState({ isPremium }),
 
   setLastStatusCode: (lastStatusCode) => setState({ lastStatusCode }),
 
