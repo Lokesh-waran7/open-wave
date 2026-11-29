@@ -121,12 +121,50 @@ for (const width of [360, 390, 430]) {
 
     await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-home-${width}.png` });
 
+    // Tap long-title track -> MiniPlayer -> FullPlayer at 360/390/430 px
+    await page.getByText('Open Horizon Ambient Breeze Extended Version').first().click();
+    const miniPlayer = page.getByRole('region', { name: 'Mini player' });
+    await expect(miniPlayer).toBeVisible();
     if (width === 360) {
-      // Tap track row -> MiniPlayer appears above bottom tab bar, check FullPlayer
-      await page.getByText('Open Horizon Ambient Breeze Extended Version').first().click();
-      await expect(page.getByRole('region', { name: 'Mini player' })).toBeVisible();
       await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-player-360.png` });
+    }
 
+    // Expand FullPlayer
+    await miniPlayer.getByRole('button').first().click();
+    const fullPlayer = page.getByRole('dialog', { name: 'Full screen player' });
+    await expect(fullPlayer).toBeVisible();
+    await expect(fullPlayer.getByRole('slider', { name: 'Seek position' })).toBeVisible();
+    await expect(fullPlayer.getByRole('button', { name: /^(Play|Pause)$/i })).toBeVisible();
+    await expect(fullPlayer.getByRole('button', { name: 'Next track' })).toBeVisible();
+    await expect(fullPlayer.getByRole('button', { name: 'Previous track' })).toBeVisible();
+    await expect(fullPlayer.getByRole('button', { name: 'Toggle queue' })).toBeVisible();
+
+    const fullPlayerOverflow = await page.evaluate(() => {
+      const dialog = document.querySelector('[aria-label="Full screen player"]');
+      return {
+        docScrollWidth: document.documentElement.scrollWidth,
+        docClientWidth: document.documentElement.clientWidth,
+        dialogScrollWidth: dialog ? dialog.scrollWidth : 0,
+        dialogClientWidth: dialog ? dialog.clientWidth : 0,
+      };
+    });
+    expect(fullPlayerOverflow.docScrollWidth).toBeLessThanOrEqual(fullPlayerOverflow.docClientWidth);
+    expect(fullPlayerOverflow.dialogScrollWidth).toBeLessThanOrEqual(fullPlayerOverflow.dialogClientWidth);
+
+    if (width === 390) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-fullplayer-390.png` });
+    }
+
+    await fullPlayer.getByRole('button', { name: 'Minimize player' }).click();
+    await expect(fullPlayer).toBeHidden();
+
+    if (width === 390) {
+      await bottomNav.getByRole('link', { name: 'Jam' }).click();
+      await expect(page.getByRole('heading', { name: 'Jam — Listen Together' })).toBeVisible();
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-jam-390.png` });
+    }
+
+    if (width === 360) {
       // Check Search, Library, Jam, Settings at 360px for zero horizontal overflow
       for (const routePath of ['/search', '/library', '/jam', '/settings']) {
         await page.goto(routePath);
