@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiClientError, useAuthStore } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
 import { apiClient } from '../api';
+import { SPOTIFY_BETA_ENABLED } from '../config/spotify';
 import type { ThemeMode } from '../theme';
+
+const SpotifySettingsSection = SPOTIFY_BETA_ENABLED
+  ? lazy(() => import('../spotify/SpotifySettingsSection').then((m) => ({ default: m.SpotifySettingsSection })))
+  : null;
 
 interface SettingsPageProps {
   theme: ThemeMode;
@@ -147,6 +152,11 @@ export function SettingsPage({ theme, onSetTheme }: SettingsPageProps) {
             </button>
           </form>
         </section>
+      )}
+      {SpotifySettingsSection && (
+        <Suspense fallback={null}>
+          <SpotifySettingsSection />
+        </Suspense>
       )}
     </div>
   );

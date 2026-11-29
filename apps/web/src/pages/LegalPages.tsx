@@ -25,7 +25,7 @@ export function PrivacyPage() {
   return (
     <LegalNotice
       title="Privacy Policy"
-      body="Guest listeners can browse and stream without creating an account; queue, likes, volume, and theme preferences stay in your browser. If you create an account, we store your email, display name, BCrypt password hash, playlists, likes, follows, and synced queue. When you delete your account (DELETE /api/v1/me), all personal account data, playlists, likes, follows, refresh tokens, and saved queue are permanently deleted, and any play_history rows are anonymized by setting user_id to NULL."
+      body="Guest listeners can browse and stream without creating an account; queue, likes, volume, and theme preferences stay in your browser. If you create an account, we store your email, display name, BCrypt password hash, playlists, likes, follows, and synced queue. When you delete your account (DELETE /api/v1/me), all personal account data, playlists, likes, follows, refresh tokens, and saved queue are permanently deleted, and any play_history rows are anonymized by setting user_id to NULL. If you use the optional Spotify private-beta connection, OAuth access tokens are kept strictly in browser memory only and are never stored in cookies, localStorage, or OpenWave's database."
     />
   );
 }

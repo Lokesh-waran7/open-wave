@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search as SearchIcon, User } from 'lucide-react';
 import { AlbumCard, TrackRow } from '@music/ui';
@@ -6,7 +6,12 @@ import { useSearchQuery } from '@music/api-client';
 import { usePlayerStore } from '@music/player';
 import type { TrackSummary } from '@music/utils';
 import { apiClient } from '../api';
+import { SPOTIFY_BETA_ENABLED } from '../config/spotify';
 import { useLibraryActions } from '../hooks/useLibraryActions';
+
+const SpotifySearchSection = SPOTIFY_BETA_ENABLED
+  ? lazy(() => import('../spotify/SpotifySearchSection').then((m) => ({ default: m.SpotifySearchSection })))
+  : null;
 
 interface SearchPageProps {
   onAddToPlaylist: (track: TrackSummary) => void;
@@ -139,6 +144,12 @@ export function SearchPage({ onAddToPlaylist }: SearchPageProps) {
               </div>
             )}
           </section>
+
+          {SpotifySearchSection && (
+            <Suspense fallback={null}>
+              <SpotifySearchSection query={debounced} />
+            </Suspense>
+          )}
 
           {artists.length > 0 && (
             <section>

@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PlayerStateSyncDto, TrackSummary } from '@music/utils';
+import { SPOTIFY_BETA_ENABLED } from './config/spotify';
+
+const SpotifyCallbackPage = SPOTIFY_BETA_ENABLED
+  ? lazy(() => import('./spotify/SpotifyCallbackPage').then((m) => ({ default: m.SpotifyCallbackPage })))
+  : null;
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { Layout } from './components/Layout';
 import { usePlaybackSync } from './hooks/usePlaybackSync';
@@ -65,6 +70,16 @@ function AppShell() {
           <Route path="/legal/terms" element={<TermsPage />} />
           <Route path="/legal/privacy" element={<PrivacyPage />} />
           <Route path="/legal/takedown" element={<TakedownPage />} />
+          {SpotifyCallbackPage && (
+            <Route
+              path="/spotify/callback"
+              element={
+                <Suspense fallback={null}>
+                  <SpotifyCallbackPage />
+                </Suspense>
+              }
+            />
+          )}
         </Routes>
       </Layout>
       <AddToPlaylistModal
