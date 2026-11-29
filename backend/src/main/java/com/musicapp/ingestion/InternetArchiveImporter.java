@@ -14,13 +14,7 @@ import org.springframework.web.client.RestClient;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 @Component
 @ConditionalOnProperty(name = "openwave.ingestion.internet-archive.enabled", havingValue = "true", matchIfMissing = true)
@@ -28,11 +22,19 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
 
     private static final Logger log = LoggerFactory.getLogger(InternetArchiveImporter.class);
 
-    static final String DISCOVERY_QUERY =
-            "mediatype:(audio) AND format:(VBR MP3 OR MP3) AND -access-restricted-item:(true) "
-                    + "AND licenseurl:[* TO *] AND (language:(tam) OR language:(hin) "
-                    + "OR subject:(tamil) OR subject:(hindi) OR subject:(carnatic) "
-                    + "OR subject:(hindustani) OR subject:(indian music))";
+    static final String BASE_FILTER =
+            "mediatype:(audio) AND format:(VBR MP3 OR MP3) AND -access-restricted-item:(true) AND licenseurl:[* TO *]";
+
+    static final List<DiscoveryQuery> DISCOVERY_QUERIES = List.of(
+            new DiscoveryQuery("Tamil", BASE_FILTER + " AND (language:(tam) OR subject:(tamil) OR title:(tamil))"),
+            new DiscoveryQuery("Carnatic", BASE_FILTER + " AND (subject:(carnatic) OR title:(carnatic))"),
+            new DiscoveryQuery("Hindustani", BASE_FILTER + " AND (subject:(hindustani) OR title:(hindustani))"),
+            new DiscoveryQuery("Devotional/Folk/Classical", BASE_FILTER
+                    + " AND (language:(tam) OR language:(hin) OR subject:(indian music) OR subject:(hindi) OR subject:(tamil))"
+                    + " AND (subject:(devotional) OR subject:(folk) OR subject:(classical) OR subject:(bhajan) OR title:(devotional) OR title:(folk))"),
+            new DiscoveryQuery("Indian", BASE_FILTER
+                    + " AND (language:(tam) OR language:(hin) OR subject:(tamil) OR subject:(hindi) OR subject:(carnatic) OR subject:(hindustani) OR subject:(indian music))")
+    );
 
     private static final int MIN_DURATION_SECONDS = 30;
     private static final int MAX_EXTERNAL_ID_LENGTH = 255;
@@ -44,8 +46,10 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     private final String baseUrl;
     private final int maxItems;
     private final int maxTracks;
+    private final int maxTracksPerItem;
     private final int rowsPerPage;
     private final long requestDelayMs;
+    private final Set<String> denylist;
 
     public InternetArchiveImporter(
             RestClient.Builder restClientBuilder,
@@ -54,7 +58,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int maxItems,
             int rowsPerPage
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, DEFAULT_USER_AGENT, 0L);
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, DEFAULT_USER_AGENT, 0L, "");
     }
 
     public InternetArchiveImporter(
@@ -65,7 +69,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int rowsPerPage,
             String userAgent
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, rowsPerPage, userAgent, 0L);
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, userAgent, 0L, "");
     }
 
     @Autowired
@@ -75,9 +79,11 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             @Value("${openwave.ingestion.internet-archive.base-url:https://archive.org}") String baseUrl,
             @Value("${openwave.ingestion.internet-archive.max-items:60}") int maxItems,
             @Value("${openwave.ingestion.internet-archive.max-tracks:300}") int maxTracks,
+            @Value("${openwave.ingestion.internet-archive.max-tracks-per-item:10}") int maxTracksPerItem,
             @Value("${openwave.ingestion.internet-archive.rows-per-page:50}") int rowsPerPage,
             @Value("${openwave.ingestion.internet-archive.user-agent:OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)}") String userAgent,
-            @Value("${openwave.ingestion.internet-archive.request-delay-ms:100}") long requestDelayMs
+            @Value("${openwave.ingestion.internet-archive.request-delay-ms:100}") long requestDelayMs,
+            @Value("${openwave.ingestion.internet-archive.denylist:}") String denylistRaw
     ) {
         String effectiveUserAgent = (userAgent == null || userAgent.isBlank()) ? DEFAULT_USER_AGENT : userAgent;
         this.restClient = restClientBuilder
@@ -88,8 +94,10 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         this.baseUrl = stripTrailingSlash(baseUrl);
         this.maxItems = Math.max(1, maxItems);
         this.maxTracks = Math.max(1, maxTracks);
+        this.maxTracksPerItem = Math.max(1, maxTracksPerItem);
         this.rowsPerPage = Math.max(1, Math.min(rowsPerPage, 100));
         this.requestDelayMs = Math.max(0L, requestDelayMs);
+        this.denylist = parseDenylist(denylistRaw);
     }
 
     @Override
@@ -113,9 +121,16 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         Map<String, IngestedTrackData> deduplicated = new LinkedHashMap<>();
 
         List<DiscoveryItem> items = discoverItems();
+        Set<String> itemsWithTracks = new LinkedHashSet<>();
+
         for (int i = 0; i < items.size(); i++) {
             if (deduplicated.size() >= maxTracks) {
                 break;
+            }
+            DiscoveryItem item = items.get(i);
+            if (denylist.contains(item.identifier())) {
+                stats.recordRejection("denylisted_item");
+                continue;
             }
             if (i > 0 && requestDelayMs > 0) {
                 try {
@@ -125,11 +140,17 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
                     break;
                 }
             }
-            fetchAndMapItem(items.get(i), deduplicated, stats);
+            int before = deduplicated.size();
+            fetchAndMapItem(item, deduplicated, stats);
+            if (deduplicated.size() > before) {
+                itemsWithTracks.add(item.identifier());
+            }
         }
 
         log.info(
-                "Internet Archive ingestion summary: prepared={}, skipped={}, duplicate={}, rejected={}, reasons={}",
+                "Internet Archive ingestion summary: distinctItemsDiscovered={}, distinctItemsImported={}, prepared={}, skipped={}, duplicate={}, rejected={}, reasons={}",
+                items.size(),
+                itemsWithTracks.size(),
                 deduplicated.size(),
                 stats.skipped,
                 stats.duplicate,
@@ -140,67 +161,77 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     }
 
     List<DiscoveryItem> discoverItems() {
-        List<DiscoveryItem> collected = new ArrayList<>();
-        int page = 1;
+        Map<String, DiscoveryItem> uniqueByIdentifier = new LinkedHashMap<>();
+        int perQueryCap = Math.max(1, (int) Math.ceil((double) maxItems / DISCOVERY_QUERIES.size()));
 
-        while (collected.size() < maxItems) {
-            int remaining = maxItems - collected.size();
-            int rows = Math.min(rowsPerPage, remaining);
-            int currentPage = page;
-
-            JsonNode root;
-            try {
-                root = restClient.get()
-                        .uri(uriBuilder -> uriBuilder
-                                .path("/advancedsearch.php")
-                                .queryParam("q", DISCOVERY_QUERY)
-                                .queryParam("sort[]", "downloads desc")
-                                .queryParam("fl[]", "identifier")
-                                .queryParam("fl[]", "title")
-                                .queryParam("fl[]", "creator")
-                                .queryParam("fl[]", "language")
-                                .queryParam("fl[]", "subject")
-                                .queryParam("fl[]", "licenseurl")
-                                .queryParam("rows", rows)
-                                .queryParam("page", currentPage)
-                                .queryParam("output", "json")
-                                .build())
-                        .retrieve()
-                        .body(JsonNode.class);
-            } catch (Exception ex) {
-                log.warn("Internet Archive discovery failed on page {}: {}", currentPage, ex.getMessage());
+        for (DiscoveryQuery dq : DISCOVERY_QUERIES) {
+            if (uniqueByIdentifier.size() >= maxItems) {
                 break;
             }
+            int collectedForQuery = 0;
+            int page = 1;
 
-            JsonNode docs = root != null ? root.path("response").path("docs") : null;
-            if (docs == null || !docs.isArray() || docs.isEmpty()) {
-                break;
-            }
+            while (collectedForQuery < perQueryCap && uniqueByIdentifier.size() < maxItems) {
+                int rows = Math.min(rowsPerPage, perQueryCap - collectedForQuery);
+                int currentPage = page;
 
-            for (JsonNode doc : docs) {
-                String identifier = firstText(doc.get("identifier"));
-                if (identifier != null && !identifier.isBlank()) {
-                    collected.add(new DiscoveryItem(
-                            identifier.trim(),
-                            firstText(doc.get("title")),
-                            firstText(doc.get("creator")),
-                            firstText(doc.get("language")),
-                            joinText(doc.get("subject")),
-                            firstText(doc.get("licenseurl"))
-                    ));
-                }
-                if (collected.size() >= maxItems) {
+                JsonNode root;
+                try {
+                    root = restClient.get()
+                            .uri(uriBuilder -> uriBuilder
+                                    .path("/advancedsearch.php")
+                                    .queryParam("q", dq.query())
+                                    .queryParam("sort[]", "downloads desc")
+                                    .queryParam("fl[]", "identifier")
+                                    .queryParam("fl[]", "title")
+                                    .queryParam("fl[]", "creator")
+                                    .queryParam("fl[]", "language")
+                                    .queryParam("fl[]", "subject")
+                                    .queryParam("fl[]", "licenseurl")
+                                    .queryParam("rows", rows)
+                                    .queryParam("page", currentPage)
+                                    .queryParam("output", "json")
+                                    .build())
+                            .retrieve()
+                            .body(JsonNode.class);
+                } catch (Exception ex) {
+                    log.warn("Internet Archive discovery failed (label={}, page={}): {}", dq.label(), currentPage, ex.getMessage());
                     break;
                 }
-            }
 
-            if (docs.size() < rows) {
-                break;
+                JsonNode docs = root != null ? root.path("response").path("docs") : null;
+                if (docs == null || !docs.isArray() || docs.isEmpty()) {
+                    break;
+                }
+
+                for (JsonNode doc : docs) {
+                    String identifier = firstText(doc.get("identifier"));
+                    if (identifier != null && !identifier.isBlank() && !denylist.contains(identifier.trim())) {
+                        String id = identifier.trim();
+                        uniqueByIdentifier.putIfAbsent(id, new DiscoveryItem(
+                                id,
+                                firstText(doc.get("title")),
+                                firstText(doc.get("creator")),
+                                firstText(doc.get("language")),
+                                joinText(doc.get("subject")),
+                                firstText(doc.get("licenseurl")),
+                                dq.label()
+                        ));
+                        collectedForQuery++;
+                    }
+                    if (collectedForQuery >= perQueryCap || uniqueByIdentifier.size() >= maxItems) {
+                        break;
+                    }
+                }
+
+                if (docs.size() < rows) {
+                    break;
+                }
+                page++;
             }
-            page++;
         }
 
-        return collected;
+        return new ArrayList<>(uniqueByIdentifier.values());
     }
 
     void fetchAndMapItem(
@@ -231,6 +262,11 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     ) {
         if (root == null || root.isMissingNode() || root.isNull()) {
             stats.recordRejection("empty_metadata");
+            return;
+        }
+
+        if (denylist.contains(discovery.identifier())) {
+            stats.recordRejection("denylisted_item");
             return;
         }
 
@@ -271,17 +307,19 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         String itemTitle = firstNonBlank(firstText(metadata.get("title")), discovery.title(), discovery.identifier());
         String itemArtist = firstNonBlank(firstText(metadata.get("creator")), discovery.creator(), "Unknown Artist");
         String itemAlbum = firstNonBlank(firstText(metadata.get("album")), itemTitle);
-        String genre = resolveGenre(
-                firstText(metadata.get("language")),
-                joinText(metadata.get("subject")),
-                discovery.language(),
-                discovery.subject()
-        );
+        String itemLang = firstText(metadata.get("language"));
+        String itemSubj = joinText(metadata.get("subject"));
+        String genre = resolveGenre(itemLang, itemSubj, discovery.language(), discovery.subject(), discovery.queryLabel());
+        String language = resolveLanguage(itemLang, itemSubj, discovery.language(), discovery.subject(), itemTitle);
         LocalDate releaseDate = parseDate(firstText(metadata.get("date")));
         String coverUrl = baseUrl + "/services/img/" + encodePathSegment(discovery.identifier());
 
+        int addedForItem = 0;
         for (JsonNode file : files) {
-            if (deduplicated.size() >= maxTracks) {
+            if (deduplicated.size() >= maxTracks || addedForItem >= maxTracksPerItem) {
+                if (addedForItem >= maxTracksPerItem) {
+                    stats.recordSkipped();
+                }
                 break;
             }
             if (isTruthy(file.get("private")) || isTruthy(file.get("access-restricted"))) {
@@ -343,6 +381,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
                     truncate(trackTitle, 255),
                     durationSec,
                     genre,
+                    language,
                     streamUrl,
                     bitrate,
                     validatedLicense.get().licenseType(),
@@ -357,6 +396,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
                     releaseDate
             );
             deduplicated.put(externalId, data);
+            addedForItem++;
         }
     }
 
@@ -418,16 +458,47 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         }
     }
 
-    private static String resolveGenre(String itemLanguage, String itemSubject, String docLanguage, String docSubject) {
+    private static String resolveLanguage(String itemLanguage, String itemSubject, String docLanguage, String docSubject, String title) {
+        String langRaw = (firstNonBlank(itemLanguage, "") + " " + firstNonBlank(docLanguage, "")).toLowerCase(Locale.ROOT);
+        if (langRaw.contains("tam") || langRaw.contains("tamil")) return "Tamil";
+        if (langRaw.contains("hin") || langRaw.contains("hindi")) return "Hindi";
+        if (langRaw.contains("san") || langRaw.contains("sanskrit")) return "Sanskrit";
+
+        String subjAndTitle = (firstNonBlank(itemSubject, "") + " " + firstNonBlank(docSubject, "") + " " + firstNonBlank(title, "")).toLowerCase(Locale.ROOT);
+        if (subjAndTitle.contains("tamil")) return "Tamil";
+        if (subjAndTitle.contains("hindi")) return "Hindi";
+        if (subjAndTitle.contains("sanskrit")) return "Sanskrit";
+        return null;
+    }
+
+    private static String resolveGenre(String itemLanguage, String itemSubject, String docLanguage, String docSubject, String queryLabel) {
         String combined = (firstNonBlank(itemLanguage, "") + " " + firstNonBlank(docLanguage, "") + " "
                 + firstNonBlank(itemSubject, "") + " " + firstNonBlank(docSubject, "")).toLowerCase(Locale.ROOT);
-        if (combined.contains("tamil") || combined.contains("tam")) return "Tamil";
-        if (combined.contains("hindi") || combined.contains("hin")) return "Hindi";
         if (combined.contains("carnatic")) return "Carnatic";
         if (combined.contains("hindustani")) return "Hindustani";
+        if (combined.contains("devotional") || combined.contains("bhajan")) return "Devotional";
+        if (combined.contains("folk")) return "Folk";
+        if (combined.contains("classical")) return "Classical";
+        if (combined.contains("tamil") || combined.contains("tam")) return "Tamil";
+        if (combined.contains("hindi") || combined.contains("hin")) return "Hindi";
         if (combined.contains("bollywood")) return "Bollywood";
         if (combined.contains("indian")) return "Indian";
+        if (queryLabel != null && !queryLabel.isBlank() && !queryLabel.contains("/")) return queryLabel;
         return "World";
+    }
+
+    private static Set<String> parseDenylist(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Set.of();
+        }
+        Set<String> set = new HashSet<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                set.add(trimmed);
+            }
+        }
+        return Set.copyOf(set);
     }
 
     private static String deriveTrackTitle(String itemTitle, String filename, int totalFiles) {
@@ -542,14 +613,20 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         return value.length() <= maxLen ? value : value.substring(0, maxLen);
     }
 
+    record DiscoveryQuery(String label, String query) {}
+
     record DiscoveryItem(
             String identifier,
             String title,
             String creator,
             String language,
             String subject,
-            String licenseUrl
+            String licenseUrl,
+            String queryLabel
     ) {
+        DiscoveryItem(String identifier, String title, String creator, String language, String subject, String licenseUrl) {
+            this(identifier, title, creator, language, subject, licenseUrl, null);
+        }
     }
 
     static class IngestionStats {

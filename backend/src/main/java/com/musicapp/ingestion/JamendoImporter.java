@@ -28,6 +28,7 @@ public class JamendoImporter implements CatalogSourceImporter {
     private final String clientId;
     private final int batchSize;
     private final List<String> indianTags;
+    private final List<String> tamilTags;
     private final int pagesPerTag;
 
     public JamendoImporter(
@@ -37,7 +38,19 @@ public class JamendoImporter implements CatalogSourceImporter {
             String baseUrl,
             int batchSize
     ) {
-        this(restClientBuilder, enabled, clientId, baseUrl, batchSize, "", 0);
+        this(restClientBuilder, enabled, clientId, baseUrl, batchSize, "", "", 0);
+    }
+
+    public JamendoImporter(
+            RestClient.Builder restClientBuilder,
+            boolean enabled,
+            String clientId,
+            String baseUrl,
+            int batchSize,
+            String indianTagsRaw,
+            int pagesPerTag
+    ) {
+        this(restClientBuilder, enabled, clientId, baseUrl, batchSize, indianTagsRaw, "", pagesPerTag);
     }
 
     @Autowired
@@ -48,6 +61,7 @@ public class JamendoImporter implements CatalogSourceImporter {
             @Value("${app.ingestion.jamendo.base-url:https://api.jamendo.com/v3.0}") String baseUrl,
             @Value("${app.ingestion.jamendo.batch-size:200}") int batchSize,
             @Value("${openwave.ingestion.jamendo.indian-tags:indian,hindi,tamil,bollywood,carnatic,sitar,bhangra,world}") String indianTagsRaw,
+            @Value("${openwave.ingestion.jamendo.tamil-tags:tamil,kollywood,carnatic,tamil folk,tamil devotional,tamil indie,tamil rap}") String tamilTagsRaw,
             @Value("${openwave.ingestion.jamendo.pages-per-tag:2}") int pagesPerTag
     ) {
         this.restClient = restClientBuilder.baseUrl(baseUrl).build();
@@ -55,6 +69,7 @@ public class JamendoImporter implements CatalogSourceImporter {
         this.clientId = clientId;
         this.batchSize = Math.min(Math.max(1, batchSize), JAMENDO_MAX_PAGE_SIZE);
         this.indianTags = parseTags(indianTagsRaw);
+        this.tamilTags = parseTags(tamilTagsRaw);
         this.pagesPerTag = Math.max(0, pagesPerTag);
     }
 
@@ -78,24 +93,49 @@ public class JamendoImporter implements CatalogSourceImporter {
         Map<String, IngestedTrackData> deduplicated = new LinkedHashMap<>();
         int baselineLimit = Math.min(Math.max(1, limit), batchSize);
 
-        // 1. General popular-tracks baseline (independent of tag-specific queries)
-        fetchPage(baselineLimit, 0, null, null, deduplicated);
+        // 1. General popular-tracks baseline
+        fetchPage(baselineLimit, 0, null, null, null, null, deduplicated);
 
-        // 2. Regional / Indian tag queries across configured pages
+        // 2. Vocal-language Tamil filter (Jamendo official v3.0 lang=ta + vocalinstrumental=vocal)
+        int beforeTamilCount = deduplicated.size();
+        if (pagesPerTag > 0) {
+            for (int page = 0; page < pagesPerTag; page++) {
+                int rawCount = fetchPage(baselineLimit, page * baselineLimit, null, "ta", "Tamil", "Tamil", deduplicated);
+                if (rawCount < baselineLimit) {
+                    break;
+                }
+            }
+        }
+
+        // 3. Dedicated Tamil tags
+        for (String tag : tamilTags) {
+            for (int page = 0; page < pagesPerTag; page++) {
+                int rawCount = fetchPage(baselineLimit, page * baselineLimit, tag, null, tag, "Tamil", deduplicated);
+                if (rawCount < baselineLimit) {
+                    break;
+                }
+            }
+        }
+        int tamilTracksFound = deduplicated.size() - beforeTamilCount;
+
+        // 4. General Indian / regional tags
         if (pagesPerTag > 0 && !indianTags.isEmpty()) {
             for (String tag : indianTags) {
+                if (tamilTags.contains(tag)) {
+                    continue;
+                }
+                String derivedLang = deriveLanguageFromTag(tag);
                 for (int page = 0; page < pagesPerTag; page++) {
-                    int offset = page * baselineLimit;
-                    int rawCount = fetchPage(baselineLimit, offset, tag, tag, deduplicated);
+                    int rawCount = fetchPage(baselineLimit, page * baselineLimit, tag, null, tag, derivedLang, deduplicated);
                     if (rawCount < baselineLimit) {
-                        break; // Reached last page for this tag
+                        break;
                     }
                 }
             }
         }
 
-        log.info("Jamendo ingestion prepared {} unique tracks (baseline limit={}, tags={}, pagesPerTag={})",
-                deduplicated.size(), baselineLimit, indianTags.size(), pagesPerTag);
+        log.info("Jamendo ingestion prepared {} unique tracks (tamilFound={}, baselineLimit={}, indianTags={}, tamilTags={}, pagesPerTag={})",
+                deduplicated.size(), tamilTracksFound, baselineLimit, indianTags.size(), tamilTags.size(), pagesPerTag);
         return new ArrayList<>(deduplicated.values());
     }
 
@@ -103,7 +143,9 @@ public class JamendoImporter implements CatalogSourceImporter {
             int limit,
             int offset,
             String tagFilter,
+            String langFilter,
             String fallbackGenreTag,
+            String derivedLanguage,
             Map<String, IngestedTrackData> deduplicated
     ) {
         try {
@@ -119,7 +161,11 @@ public class JamendoImporter implements CatalogSourceImporter {
                                 .queryParam("include", "musicinfo+licenses")
                                 .queryParam("order", "popularity_total");
                         if (tagFilter != null && !tagFilter.isBlank()) {
-                            builder.queryParam("tags", tagFilter);
+                            builder.queryParam("fuzzytags", tagFilter.replace(' ', '+'));
+                        }
+                        if (langFilter != null && !langFilter.isBlank()) {
+                            builder.queryParam("lang", langFilter);
+                            builder.queryParam("vocalinstrumental", "vocal");
                         }
                         return builder.build();
                     })
@@ -132,24 +178,31 @@ public class JamendoImporter implements CatalogSourceImporter {
 
             JsonNode results = root.get("results");
             for (JsonNode node : results) {
-                IngestedTrackData mapped = mapTrack(node, fallbackGenreTag);
+                IngestedTrackData mapped = mapTrack(node, fallbackGenreTag, derivedLanguage);
                 if (mapped != null) {
                     deduplicated.putIfAbsent(mapped.externalTrackId(), mapped);
                 }
             }
             return results.size();
         } catch (Exception ex) {
-            log.warn("Jamendo API request failed (tag={}, offset={}): {}",
-                    tagFilter != null ? tagFilter : "baseline", offset, ex.getMessage());
+            log.warn("Jamendo API request failed (tag={}, lang={}, offset={}): {}",
+                    tagFilter != null ? tagFilter : "baseline",
+                    langFilter != null ? langFilter : "-",
+                    offset,
+                    ex.getMessage());
             return 0;
         }
     }
 
     IngestedTrackData mapTrack(JsonNode node) {
-        return mapTrack(node, null);
+        return mapTrack(node, null, null);
     }
 
     IngestedTrackData mapTrack(JsonNode node, String fallbackGenreTag) {
+        return mapTrack(node, fallbackGenreTag, deriveLanguageFromTag(fallbackGenreTag));
+    }
+
+    IngestedTrackData mapTrack(JsonNode node, String fallbackGenreTag, String derivedLanguage) {
         String trackId = text(node, "id");
         String title = text(node, "name");
         String streamUrl = text(node, "audio");
@@ -185,6 +238,7 @@ public class JamendoImporter implements CatalogSourceImporter {
             genre = formatGenreTag(fallbackGenreTag);
         }
 
+        String language = derivedLanguage != null ? derivedLanguage : deriveLanguageFromTag(genre);
         boolean downloadAllowed = node.path("audiodownload_allowed").asBoolean(false);
 
         return new IngestedTrackData(
@@ -193,6 +247,7 @@ public class JamendoImporter implements CatalogSourceImporter {
                 title,
                 node.path("duration").asInt(0),
                 genre,
+                language,
                 streamUrl,
                 192,
                 validatedLicense.get().licenseType(),
@@ -214,6 +269,14 @@ public class JamendoImporter implements CatalogSourceImporter {
                 .orElse("License");
     }
 
+    private static String deriveLanguageFromTag(String tag) {
+        if (isBlank(tag)) return null;
+        String lower = tag.toLowerCase(Locale.ROOT);
+        if (lower.contains("tamil") || lower.contains("kollywood")) return "Tamil";
+        if (lower.contains("hindi") || lower.contains("bollywood")) return "Hindi";
+        return null;
+    }
+
     private static List<String> parseTags(String raw) {
         if (isBlank(raw)) {
             return List.of();
@@ -228,7 +291,13 @@ public class JamendoImporter implements CatalogSourceImporter {
     private static String formatGenreTag(String tag) {
         String trimmed = tag.trim().toLowerCase(Locale.ROOT);
         if (trimmed.isEmpty()) return null;
-        return Character.toUpperCase(trimmed.charAt(0)) + trimmed.substring(1);
+        String[] words = trimmed.split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(words[i].charAt(0))).append(words[i].substring(1));
+        }
+        return sb.toString();
     }
 
     private static String text(JsonNode node, String field) {

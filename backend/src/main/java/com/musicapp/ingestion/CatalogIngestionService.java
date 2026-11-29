@@ -57,15 +57,33 @@ public class CatalogIngestionService {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    public void ingestOnStartupIfEmpty() {
-        if (runOnStartup || trackRepository.count() == 0) {
+    public void ingestOnStartupIfEnabled() {
+        if (runOnStartup) {
             ingestAll(DEFAULT_BATCH_LIMIT);
         }
     }
 
-    @Scheduled(cron = "${app.ingestion.jamendo.cron:0 0 3 * * *}")
-    public void scheduledIngest() {
-        ingestAll(DEFAULT_BATCH_LIMIT);
+    @Scheduled(cron = "${openwave.ingestion.jamendo.cron:0 0 3 * * *}")
+    public void scheduledJamendoIngest() {
+        ingestSource(com.musicapp.catalog.model.CatalogSource.JAMENDO, DEFAULT_BATCH_LIMIT);
+    }
+
+    @Scheduled(cron = "${openwave.ingestion.internet-archive.cron:0 0 4 * * SUN}")
+    public void scheduledInternetArchiveIngest() {
+        ingestSource(com.musicapp.catalog.model.CatalogSource.INTERNET_ARCHIVE, DEFAULT_BATCH_LIMIT);
+    }
+
+    @Transactional
+    @CacheEvict(value = {"home", "tracks", "search", "artists", "albums"}, allEntries = true)
+    public int ingestSource(com.musicapp.catalog.model.CatalogSource targetSource, int limitPerSource) {
+        int totalSaved = 0;
+        for (CatalogSourceImporter importer : importers) {
+            if (importer.getSource() != targetSource || !importer.isEnabled()) {
+                continue;
+            }
+            totalSaved += runImporter(importer, limitPerSource);
+        }
+        return totalSaved;
     }
 
     @Transactional
@@ -76,17 +94,23 @@ public class CatalogIngestionService {
             if (!importer.isEnabled()) {
                 continue;
             }
-            try {
-                List<IngestedTrackData> fetched = importer.fetchTracks(limitPerSource);
-                int saved = saveAllDeduplicated(fetched);
-                totalSaved += saved;
-                log.info("Ingested {} new tracks from {} (fetched {})",
-                        saved, importer.getSource(), fetched.size());
-            } catch (Exception ex) {
-                log.error("Ingestion failed for source {}", importer.getSource(), ex);
-            }
+            totalSaved += runImporter(importer, limitPerSource);
         }
         return totalSaved;
+    }
+
+    private int runImporter(CatalogSourceImporter importer, int limitPerSource) {
+        try {
+            List<IngestedTrackData> fetched = importer.fetchTracks(limitPerSource);
+            int inserted = saveAllDeduplicated(fetched);
+            int skipped = Math.max(0, fetched.size() - inserted);
+            log.info("Ingestion summary for {}: fetched={}, inserted={}, skipped={}",
+                    importer.getSource(), fetched.size(), inserted, skipped);
+            return inserted;
+        } catch (Exception ex) {
+            log.error("Ingestion failed for source {}: {}", importer.getSource(), ex.getMessage());
+            return 0;
+        }
     }
 
     int saveAllDeduplicated(List<IngestedTrackData> items) {
@@ -131,6 +155,7 @@ public class CatalogIngestionService {
             track.setAlbum(album);
             track.setDurationSec(item.durationSec());
             track.setGenre(item.genre());
+            track.setLanguage(item.language());
             track.setStreamUrl(item.streamUrl());
             track.setBitrate(item.bitrate());
             track.setLicenseType(item.licenseType());

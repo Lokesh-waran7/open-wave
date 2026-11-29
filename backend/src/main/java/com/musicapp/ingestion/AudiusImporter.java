@@ -4,13 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.musicapp.catalog.model.CatalogSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Component
 @ConditionalOnProperty(name = "openwave.ingestion.audius.enabled", havingValue = "true")
@@ -23,19 +26,36 @@ public class AudiusImporter implements CatalogSourceImporter {
     private final String appName;
     private final String baseUrl;
     private final int batchSize;
+    private final boolean tamilEnabled;
+    private final String tamilQuery;
 
+    public AudiusImporter(
+            RestClient.Builder restClientBuilder,
+            boolean enabled,
+            String appName,
+            String baseUrl,
+            int batchSize
+    ) {
+        this(restClientBuilder, enabled, appName, baseUrl, batchSize, false, "tamil");
+    }
+
+    @Autowired
     public AudiusImporter(
             RestClient.Builder restClientBuilder,
             @Value("${openwave.ingestion.audius.enabled:false}") boolean enabled,
             @Value("${app.ingestion.audius.app-name:adfree-music-app}") String appName,
             @Value("${app.ingestion.audius.base-url:https://discoveryprovider.audius.co/v1}") String baseUrl,
-            @Value("${app.ingestion.audius.batch-size:30}") int batchSize
+            @Value("${app.ingestion.audius.batch-size:30}") int batchSize,
+            @Value("${openwave.ingestion.audius.tamil-enabled:false}") boolean tamilEnabled,
+            @Value("${openwave.ingestion.audius.tamil-query:tamil}") String tamilQuery
     ) {
         this.restClient = restClientBuilder.baseUrl(baseUrl).build();
         this.enabled = enabled;
         this.appName = appName;
         this.baseUrl = baseUrl;
         this.batchSize = batchSize;
+        this.tamilEnabled = tamilEnabled;
+        this.tamilQuery = tamilQuery;
     }
 
     @Override
@@ -55,31 +75,59 @@ public class AudiusImporter implements CatalogSourceImporter {
             return List.of();
         }
 
+        Map<String, IngestedTrackData> deduplicated = new LinkedHashMap<>();
         int effectiveLimit = Math.min(Math.max(1, limit), batchSize);
-        JsonNode root = restClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/tracks/trending")
-                        .queryParam("app_name", appName)
-                        .queryParam("limit", effectiveLimit)
-                        .build())
-                .retrieve()
-                .body(JsonNode.class);
 
-        if (root == null || !root.has("data") || !root.get("data").isArray()) {
-            return List.of();
+        fetchEndpoint("/tracks/trending", null, effectiveLimit, null, deduplicated);
+
+        if (tamilEnabled && tamilQuery != null && !tamilQuery.isBlank()) {
+            fetchEndpoint("/tracks/search", tamilQuery.trim(), effectiveLimit, "Tamil", deduplicated);
         }
 
-        List<IngestedTrackData> tracks = new ArrayList<>();
-        for (JsonNode node : root.get("data")) {
-            IngestedTrackData mapped = mapTrack(node);
-            if (mapped != null) {
-                tracks.add(mapped);
+        return new ArrayList<>(deduplicated.values());
+    }
+
+    private void fetchEndpoint(
+            String path,
+            String query,
+            int limit,
+            String defaultLanguage,
+            Map<String, IngestedTrackData> deduplicated
+    ) {
+        try {
+            JsonNode root = restClient.get()
+                    .uri(uriBuilder -> {
+                        var builder = uriBuilder
+                                .path(path)
+                                .queryParam("app_name", appName)
+                                .queryParam("limit", limit);
+                        if (query != null) {
+                            builder.queryParam("query", query);
+                        }
+                        return builder.build();
+                    })
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            if (root == null || !root.has("data") || !root.get("data").isArray()) {
+                return;
             }
+            for (JsonNode node : root.get("data")) {
+                IngestedTrackData mapped = mapTrack(node, defaultLanguage);
+                if (mapped != null) {
+                    deduplicated.putIfAbsent(mapped.externalTrackId(), mapped);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Audius request failed (path={}): {}", path, ex.getMessage());
         }
-        return tracks;
     }
 
     IngestedTrackData mapTrack(JsonNode node) {
+        return mapTrack(node, null);
+    }
+
+    IngestedTrackData mapTrack(JsonNode node, String defaultLanguage) {
         String trackId = text(node, "id");
         String title = text(node, "title");
         JsonNode user = node.path("user");
@@ -90,16 +138,14 @@ public class AudiusImporter implements CatalogSourceImporter {
             return null;
         }
 
-        String streamUrl = baseUrl + "/tracks/" + trackId + "/stream?app_name=" + appName;
-        String permalink = text(node, "permalink");
-        String licenseUrl = !isBlank(permalink)
-                ? "https://audius.co" + permalink
-                : "https://audius.co";
-        String licenseType = text(node, "license");
-        if (isBlank(licenseType)) {
-            licenseType = "Audius Open Stream";
+        String rawLicense = text(node, "license");
+        var validated = LicenseValidator.validate(rawLicense);
+        if (validated.isEmpty()) {
+            log.debug("Skipping Audius track {} without validated CC/PD license URL: {}", trackId, rawLicense);
+            return null;
         }
 
+        String streamUrl = baseUrl + "/tracks/" + trackId + "/stream?app_name=" + appName;
         String coverUrl = text(node.path("artwork"), "480x480");
         String avatarUrl = text(user.path("profile_picture"), "480x480");
         String genre = text(node, "genre");
@@ -110,10 +156,11 @@ public class AudiusImporter implements CatalogSourceImporter {
                 title,
                 node.path("duration").asInt(0),
                 genre,
+                defaultLanguage,
                 streamUrl,
                 320,
-                licenseType,
-                licenseUrl,
+                validated.get().licenseType(),
+                validated.get().licenseUrl(),
                 false,
                 artistId,
                 artistName,

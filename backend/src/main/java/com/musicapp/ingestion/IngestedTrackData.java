@@ -10,6 +10,7 @@ public record IngestedTrackData(
         String title,
         int durationSec,
         String genre,
+        String language,
         String streamUrl,
         Integer bitrate,
         String licenseType,
@@ -23,4 +24,30 @@ public record IngestedTrackData(
         String albumCoverUrl,
         LocalDate albumReleaseDate
 ) {
+    public IngestedTrackData(
+            CatalogSource source,
+            String externalTrackId,
+            String title,
+            int durationSec,
+            String genre,
+            String streamUrl,
+            Integer bitrate,
+            String licenseType,
+            String licenseUrl,
+            boolean downloadAllowed,
+            String externalArtistId,
+            String artistName,
+            String artistAvatarUrl,
+            String externalAlbumId,
+            String albumTitle,
+            String albumCoverUrl,
+            LocalDate albumReleaseDate
+    ) {
+        this(
+                source, externalTrackId, title, durationSec, genre, null,
+                streamUrl, bitrate, licenseType, licenseUrl, downloadAllowed,
+                externalArtistId, artistName, artistAvatarUrl,
+                externalAlbumId, albumTitle, albumCoverUrl, albumReleaseDate
+        );
+    }
 }

@@ -57,15 +57,24 @@ app:
 
 openwave:
   ingestion:
+    run-on-startup: ${OPENWAVE_INGESTION_RUN_ON_STARTUP:false}
     audius:
       enabled: ${OPENWAVE_INGESTION_AUDIUS_ENABLED:false}
+      tamil-enabled: ${OPENWAVE_INGESTION_AUDIUS_TAMIL_ENABLED:false}
+      tamil-query: ${OPENWAVE_INGESTION_AUDIUS_TAMIL_QUERY:tamil}
     jamendo:
+      cron: ${JAMENDO_INGEST_CRON:0 0 3 * * *}
       indian-tags: ${OPENWAVE_INGESTION_JAMENDO_INDIAN_TAGS:indian,hindi,tamil,bollywood,carnatic,sitar,bhangra,world}
+      tamil-tags: ${OPENWAVE_INGESTION_JAMENDO_TAMIL_TAGS:tamil,kollywood,carnatic,tamil folk,tamil devotional,tamil indie,tamil rap}
       pages-per-tag: ${OPENWAVE_INGESTION_JAMENDO_PAGES_PER_TAG:2}
     internet-archive:
       enabled: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ENABLED:true}
+      cron: ${INTERNET_ARCHIVE_INGEST_CRON:0 0 4 * * SUN}
       base-url: https://archive.org
       max-items: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_ITEMS:60}
       max-tracks: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_TRACKS:300}
+      max-tracks-per-item: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_TRACKS_PER_ITEM:10}
       rows-per-page: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ROWS:50}
+      request-delay-ms: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DELAY_MS:100}
+      denylist: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DENYLIST:}
       user-agent: OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)
