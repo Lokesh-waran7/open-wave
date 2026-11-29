@@ -47,6 +47,9 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
     @Query("SELECT DISTINCT t.genre FROM Track t WHERE t.status = :status AND t.genre IS NOT NULL ORDER BY t.genre ASC")
     List<String> findDistinctGenres(@Param("status") TrackStatus status);
 
+    @Query("SELECT t.genre, COUNT(t) FROM Track t WHERE t.status = :status AND t.genre IS NOT NULL AND TRIM(t.genre) <> '' GROUP BY t.genre")
+    List<Object[]> findGenreCounts(@Param("status") TrackStatus status);
+
     @Query(
             value = """
                     SELECT t.* FROM tracks t

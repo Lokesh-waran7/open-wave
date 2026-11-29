@@ -10,6 +10,8 @@ import com.musicapp.catalog.repository.ArtistRepository;
 import com.musicapp.catalog.repository.TrackRepository;
 import com.musicapp.common.dto.PagedResponse;
 import com.musicapp.common.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -18,8 +20,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 @Transactional(readOnly = true)
@@ -30,15 +31,34 @@ public class CatalogService {
     private final TrackRepository trackRepository;
     private final ArtistRepository artistRepository;
     private final AlbumRepository albumRepository;
+    private final Set<String> genreDenylist;
+    private final long genreMinCount;
+    private final int genreMaxPills;
 
     public CatalogService(
             TrackRepository trackRepository,
             ArtistRepository artistRepository,
             AlbumRepository albumRepository
     ) {
+        this(trackRepository, artistRepository, albumRepository,
+                "intro,logo,loop,production,idm,sfx,jingle,stinger,background", 1L, 12);
+    }
+
+    @Autowired
+    public CatalogService(
+            TrackRepository trackRepository,
+            ArtistRepository artistRepository,
+            AlbumRepository albumRepository,
+            @Value("${openwave.catalog.genre-denylist:intro,logo,loop,production,idm,sfx,jingle,stinger,background}") String genreDenylistRaw,
+            @Value("${openwave.catalog.genre-min-count:2}") long genreMinCount,
+            @Value("${openwave.catalog.genre-max-pills:12}") int genreMaxPills
+    ) {
         this.trackRepository = trackRepository;
         this.artistRepository = artistRepository;
         this.albumRepository = albumRepository;
+        this.genreDenylist = parseDenylist(genreDenylistRaw);
+        this.genreMinCount = Math.max(1L, genreMinCount);
+        this.genreMaxPills = Math.max(1, genreMaxPills);
     }
 
     @Cacheable(value = "home", key = "#page + '-' + #size")
@@ -50,7 +70,7 @@ public class CatalogService {
         Page<AlbumDto> newReleases = albumRepository
                 .findAll(boundedPage(page, Math.min(size, 20), Sort.by(Sort.Direction.DESC, "releaseDate")))
                 .map(AlbumDto::from);
-        List<String> genres = trackRepository.findDistinctGenres(TrackStatus.ACTIVE);
+        List<String> genres = computeTopGenres(trackRepository.findGenreCounts(TrackStatus.ACTIVE));
         Page<TrackDto> tamilTracks = trackRepository
                 .findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
                         TrackStatus.ACTIVE,
@@ -148,6 +168,44 @@ public class CatalogService {
                 .map(TrackDto::from);
 
         return new AlbumDetailDto(AlbumDto.from(album), PagedResponse.from(tracks));
+    }
+
+    private List<String> computeTopGenres(List<Object[]> rawCounts) {
+        if (rawCounts == null || rawCounts.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Long> mergedCounts = new HashMap<>();
+        Map<String, String> displayByLower = new HashMap<>();
+        for (Object[] row : rawCounts) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) continue;
+            String raw = row[0].toString().trim();
+            if (raw.isEmpty()) continue;
+            String lower = raw.toLowerCase(Locale.ROOT);
+            if (genreDenylist.contains(lower)) continue;
+            long count = ((Number) row[1]).longValue();
+            mergedCounts.merge(lower, count, Long::sum);
+            displayByLower.putIfAbsent(lower, Character.toUpperCase(lower.charAt(0)) + lower.substring(1));
+        }
+
+        return mergedCounts.entrySet().stream()
+                .filter(e -> e.getValue() >= genreMinCount)
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(genreMaxPills)
+                .map(e -> displayByLower.get(e.getKey()))
+                .toList();
+    }
+
+    private static Set<String> parseDenylist(String raw) {
+        if (raw == null || raw.isBlank()) return Set.of();
+        Set<String> set = new HashSet<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) {
+                set.add(trimmed);
+            }
+        }
+        return Set.copyOf(set);
     }
 
     private Pageable boundedPage(int page, int size, Sort sort) {

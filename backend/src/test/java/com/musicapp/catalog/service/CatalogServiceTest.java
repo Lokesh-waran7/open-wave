@@ -74,8 +74,14 @@ class CatalogServiceTest {
                 .thenReturn(new PageImpl<>(List.of(track)));
         when(albumRepository.findAll(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(trackRepository.findDistinctGenres(TrackStatus.ACTIVE))
-                .thenReturn(List.of("ambient", "electronic"));
+        when(trackRepository.findGenreCounts(TrackStatus.ACTIVE))
+                .thenReturn(List.of(
+                        new Object[]{"tamil", 10L},
+                        new Object[]{"Tamil", 5L},
+                        new Object[]{"ambient", 8L},
+                        new Object[]{"intro", 20L},
+                        new Object[]{"idm", 12L}
+                ));
         when(trackRepository.findByStatusAndLanguageIgnoreCaseOrderByCreatedAtDesc(
                 eq(TrackStatus.ACTIVE), eq("Tamil"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
@@ -83,7 +89,7 @@ class CatalogServiceTest {
         HomeResponse home = catalogService.getHome(0, 10);
 
         assertThat(home.featuredTracks().items()).hasSize(1);
-        assertThat(home.genres()).containsExactly("ambient", "electronic");
+        assertThat(home.genres()).containsExactly("Tamil", "Ambient");
         assertThat(home.tamilTracks().items()).isEmpty();
     }
 
