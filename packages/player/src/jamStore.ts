@@ -124,7 +124,25 @@ export const useJamStore = create<JamStoreState>((set, get) => {
     return Math.max(0, state.positionMs + (serverNowMs - state.serverTimeMs));
   };
 
-  const applyJamStateToPlayer = (state: JamState) => {
+  const normalizeJamState = (state: JamState): JamState => ({
+    ...state,
+    queue: (state.queue ?? []).map((item) => {
+      if (item && typeof item === 'object' && 'track' in item && item.track) {
+        return item;
+      }
+      const rawTrack = item as unknown as JamState['currentTrack'];
+      return {
+        queueItemId: rawTrack?.id ?? '',
+        track: rawTrack!,
+        addedByParticipantId: '',
+        addedByName: 'Listener',
+        addedAt: '',
+      };
+    }),
+  });
+
+  const applyJamStateToPlayer = (rawState: JamState) => {
+    const state = normalizeJamState(rawState);
     if (scheduledStartTimer) {
       clearTimeout(scheduledStartTimer);
       scheduledStartTimer = null;
@@ -338,8 +356,9 @@ export const useJamStore = create<JamStoreState>((set, get) => {
       }
       reconnectAttempt = 0;
 
+      const normalizedState = normalizeJamState(session.state);
       set({
-        jamState: session.state,
+        jamState: normalizedState,
         connectionStatus: 'connecting',
         participantId: session.participantId,
         displayName: session.displayName,
@@ -351,7 +370,7 @@ export const useJamStore = create<JamStoreState>((set, get) => {
       });
 
       usePlayerStore.getState().setMode('jam', buildBridge());
-      applyJamStateToPlayer(session.state);
+      applyJamStateToPlayer(normalizedState);
 
       const stompClient = new Client({
         webSocketFactory: () => new SockJS(wsUrl),
@@ -409,9 +428,10 @@ export const useJamStore = create<JamStoreState>((set, get) => {
                   });
                   void stompClient.deactivate();
                 } else {
+                  const normalized = normalizeJamState(event.state);
                   const prevVersion = get().jamState?.version ?? null;
-                  set({ jamState: event.state, lastEventType: event.type });
-                  applyJamStateToPlayer(event.state);
+                  set({ jamState: normalized, lastEventType: event.type });
+                  applyJamStateToPlayer(normalized);
 
                   if (prevVersion !== null && event.state.version > prevVersion + 1 && event.type !== 'jam.join') {
                     get().resyncFromSnapshot();

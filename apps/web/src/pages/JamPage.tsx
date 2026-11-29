@@ -74,7 +74,9 @@ export function JamPage() {
   };
 
   const handleCopy = async (text: string) => {
-    await navigator.clipboard.writeText(text);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -269,7 +271,8 @@ export function JamPage() {
               <div className="mt-3 space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Up next</p>
                 {jamState.queue.map((item, idx) => {
-                  const track = item.track;
+                  const track = item?.track;
+                  if (!track) return null;
                   const isCurrent = jamState.currentTrack?.id === track.id;
                   const menuOpen = openMenuItemId === item.queueItemId;
                   const move = (delta: -1 | 1) => {
