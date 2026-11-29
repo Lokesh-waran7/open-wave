@@ -1,5 +1,6 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
+  forward-headers-strategy: framework
 
 spring:
   config:
@@ -42,6 +43,7 @@ app:
     refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:2592000}
     refresh-grace-seconds: ${JWT_REFRESH_GRACE_SECONDS:20}
     cookie-secure: ${AUTH_COOKIE_SECURE:false}
+    cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
   ingestion:
     jamendo:
       enabled: ${JAMENDO_ENABLED:false}

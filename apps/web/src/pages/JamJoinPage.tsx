@@ -4,7 +4,7 @@ import { Radio, Users } from 'lucide-react';
 import { ApiClientError, useAuthStore } from '@music/api-client';
 import { useJamStore } from '@music/player';
 import type { JamPreviewResponse } from '@music/utils';
-import { apiClient } from '../api';
+import { apiClient, wsUrl } from '../api';
 
 export function JamJoinPage() {
   const { code } = useParams<{ code: string }>();
@@ -44,7 +44,7 @@ export function JamJoinPage() {
         displayName: user ? undefined : displayName.trim(),
       });
       const token = session.guestToken ?? accessToken ?? '';
-      connectSession(session, token);
+      connectSession(session, token, wsUrl);
       navigate('/jam');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Could not join Jam');

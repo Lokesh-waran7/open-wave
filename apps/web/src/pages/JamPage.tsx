@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, AudioLines, Check, Copy, Crown, GripVertical, ListM
 import { LicenseBadge } from '@music/ui';
 import { ApiClientError, useAuthStore, useSearchQuery } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
-import { apiClient } from '../api';
+import { apiClient, wsUrl } from '../api';
 import { JamDebugPanel } from '../components/JamDebugPanel';
 
 export function JamPage() {
@@ -57,7 +57,7 @@ export function JamPage() {
         queueTrackIds: queue.map((t) => t.id),
       });
       const token = session.guestToken ?? accessToken ?? '';
-      connectSession(session, token);
+      connectSession(session, token, wsUrl);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Could not start Jam');
     } finally {

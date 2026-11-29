@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI } from '../config/spotify';
+import { getSpotifyRedirectUri, isSpotifyOriginAllowed, SPOTIFY_CLIENT_ID } from '../config/spotify';
 import { generateCodeChallenge, generateCodeVerifier, generateOAuthState } from './pkce';
 
 const PKCE_VERIFIER_SESSION_KEY = 'openwave_spotify_pkce_verifier';
@@ -71,11 +71,11 @@ let state: SpotifyStoreState = {
       });
       return;
     }
-    if (typeof window !== 'undefined' && window.location.hostname !== '127.0.0.1') {
+    if (!isSpotifyOriginAllowed()) {
       setState({
         status: 'error',
         error:
-          'OpenWave must be opened at http://127.0.0.1:5173 to connect Spotify (LAN/phone connections are unsupported).',
+          'OpenWave must be opened over HTTPS or at http://127.0.0.1:5173 to connect Spotify (LAN HTTP connections are unsupported).',
       });
       return;
     }
@@ -92,7 +92,7 @@ let state: SpotifyStoreState = {
     const params = new URLSearchParams({
       client_id: SPOTIFY_CLIENT_ID,
       response_type: 'code',
-      redirect_uri: SPOTIFY_REDIRECT_URI,
+      redirect_uri: getSpotifyRedirectUri(),
       code_challenge_method: 'S256',
       code_challenge: challenge,
       state: oauthState,
@@ -157,7 +157,7 @@ let state: SpotifyStoreState = {
         client_id: SPOTIFY_CLIENT_ID,
         grant_type: 'authorization_code',
         code,
-        redirect_uri: SPOTIFY_REDIRECT_URI,
+        redirect_uri: getSpotifyRedirectUri(),
         code_verifier: verifier,
       });
 

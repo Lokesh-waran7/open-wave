@@ -18,3 +18,13 @@ export const apiClient = new MusicApiClient({
   baseUrl,
   clientType: 'web',
 });
+
+const configuredWsUrl = import.meta.env.VITE_WS_URL;
+const isLocalhostWs =
+  typeof configuredWsUrl === 'string' &&
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configuredWsUrl);
+
+export const wsUrl =
+  import.meta.env.DEV && isLocalhostWs && isBrowserOnLan
+    ? '/ws'
+    : (configuredWsUrl ?? '/ws');

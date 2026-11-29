@@ -38,17 +38,30 @@ public class AuthController {
     private final OriginValidator originValidator;
     private final long refreshTtlSeconds;
     private final boolean cookieSecure;
+    private final String cookieSameSite;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AuthController(
             AuthService authService,
             OriginValidator originValidator,
             @Value("${app.jwt.refresh-ttl-seconds:2592000}") long refreshTtlSeconds,
-            @Value("${app.jwt.cookie-secure:false}") boolean cookieSecure
+            @Value("${app.jwt.cookie-secure:false}") boolean cookieSecure,
+            @Value("${app.jwt.cookie-same-site:Lax}") String cookieSameSite
     ) {
         this.authService = authService;
         this.originValidator = originValidator;
         this.refreshTtlSeconds = refreshTtlSeconds;
         this.cookieSecure = cookieSecure;
+        this.cookieSameSite = (cookieSameSite == null || cookieSameSite.isBlank()) ? "Lax" : cookieSameSite.trim();
+    }
+
+    public AuthController(
+            AuthService authService,
+            OriginValidator originValidator,
+            long refreshTtlSeconds,
+            boolean cookieSecure
+    ) {
+        this(authService, originValidator, refreshTtlSeconds, cookieSecure, "Lax");
     }
 
     @PostMapping("/register")
@@ -118,7 +131,7 @@ public class AuthController {
             ResponseCookie cleared = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
                     .httpOnly(true)
                     .secure(cookieSecure)
-                    .sameSite("Lax")
+                    .sameSite(cookieSameSite)
                     .path("/api/v1/auth")
                     .maxAge(0)
                     .build();
@@ -134,7 +147,7 @@ public class AuthController {
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, result.rawRefreshToken())
                 .httpOnly(true)
                 .secure(cookieSecure)
-                .sameSite("Lax")
+                .sameSite(cookieSameSite)
                 .path("/api/v1/auth")
                 .maxAge(refreshTtlSeconds)
                 .build();
