@@ -82,5 +82,10 @@ openwave:
       max-tracks-per-item: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_MAX_TRACKS_PER_ITEM:10}
       rows-per-page: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ROWS:50}
       request-delay-ms: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DELAY_MS:100}
-      denylist: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DENYLIST:}
+      denylist: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DENYLIST:Illayaraja_Hits_Volume1,non-stop-party-jukebox-2024,HindiBhajans-anoopJalotaJi,HindiBhajans-collection,HindiBhajansMp3-meeraKrishnaBhajan,HindiSongsfamous-instrumental,Ocean_in_a_Drop,Rain_without_clouds,Bhajana_201705,Wordpresscontent,MahabharathamTamilFullAudio}
+      denylist-prefixes: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_DENYLIST_PREFIXES:www.VintageSense.com}
+      allowlist-first: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ALLOWLIST_FIRST:true}
+      allowed-identifiers: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ALLOWED_IDENTIFIERS:}
+      allowed-uploaders: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ALLOWED_UPLOADERS:mtg-info@upf.edu}
+      allowed-collections: ${OPENWAVE_INGESTION_INTERNET_ARCHIVE_ALLOWED_COLLECTIONS:librivoxaudio}
       user-agent: OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)

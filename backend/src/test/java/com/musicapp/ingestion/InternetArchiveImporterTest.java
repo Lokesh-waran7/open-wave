@@ -223,6 +223,62 @@ class InternetArchiveImporterTest {
         localServer.verify();
     }
 
+    @Test
+    void fetchTracks_allowlistFirstRejectsUnverifiedAndClassifiesSpokenWord() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer localServer = MockRestServiceServer.bindTo(builder).build();
+        InternetArchiveImporter allowlistImporter = new InternetArchiveImporter(
+                builder, true, "https://archive.org", 60, 300, 10, 50, "OpenWave/1.0", 0L,
+                "blocked-item", "www.VintageSense.com", true, "", "mtg-info@upf.edu", "librivoxaudio"
+        );
+
+        localServer.expect(ExpectedCount.between(1, 5), requestTo(containsString("https://archive.org/advancedsearch.php")))
+                .andRespond(withSuccess("""
+                        {
+                          "response": {
+                            "docs": [
+                              { "identifier": "www.VintageSense.com_Song1", "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/" },
+                              { "identifier": "unverified-pd", "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/" },
+                              { "identifier": "upf-carnatic", "licenseurl": "https://creativecommons.org/licenses/by/4.0/" },
+                              { "identifier": "librivox-book", "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/" }
+                            ]
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        localServer.expect(requestTo("https://archive.org/metadata/unverified-pd"))
+                .andRespond(withSuccess("""
+                        {
+                          "metadata": { "identifier": "unverified-pd", "uploader": "random@example.com", "title": "Random PD", "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/" },
+                          "files": [{ "name": "song.mp3", "format": "MP3", "length": "100" }]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        localServer.expect(requestTo("https://archive.org/metadata/upf-carnatic"))
+                .andRespond(withSuccess("""
+                        {
+                          "metadata": { "identifier": "upf-carnatic", "uploader": "mtg-info@upf.edu", "title": "Carnatic Research", "language": "tam", "licenseurl": "https://creativecommons.org/licenses/by/4.0/" },
+                          "files": [{ "name": "kalyani.mp3", "format": "MP3", "length": "180" }]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        localServer.expect(requestTo("https://archive.org/metadata/librivox-book"))
+                .andRespond(withSuccess("""
+                        {
+                          "metadata": { "identifier": "librivox-book", "collection": ["librivoxaudio"], "title": "Classic Audiobook", "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/" },
+                          "files": [{ "name": "ch01.mp3", "format": "MP3", "length": "300" }]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        List<IngestedTrackData> tracks = allowlistImporter.fetchTracks(60);
+        assertThat(tracks).hasSize(2);
+        assertThat(tracks.get(0).externalTrackId()).isEqualTo("upf-carnatic:kalyani.mp3");
+        assertThat(tracks.get(0).contentType()).isEqualTo(com.musicapp.catalog.model.ContentType.MUSIC);
+        assertThat(tracks.get(1).externalTrackId()).isEqualTo("librivox-book:ch01.mp3");
+        assertThat(tracks.get(1).contentType()).isEqualTo(com.musicapp.catalog.model.ContentType.SPOKEN_WORD);
+        localServer.verify();
+    }
+
     private void mockDiscoveryResponse(String json) {
         mockServer.expect(ExpectedCount.between(1, 5), requestTo(containsString("https://archive.org/advancedsearch.php")))
                 .andExpect(header(HttpHeaders.USER_AGENT, "OpenWave/1.0"))

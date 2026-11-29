@@ -2,6 +2,7 @@ package com.musicapp.ingestion;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.musicapp.catalog.model.CatalogSource;
+import com.musicapp.catalog.model.ContentType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +51,11 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
     private final int rowsPerPage;
     private final long requestDelayMs;
     private final Set<String> denylist;
+    private final List<String> denylistPrefixes;
+    private final boolean allowlistFirst;
+    private final Set<String> allowedIdentifiers;
+    private final Set<String> allowedUploaders;
+    private final Set<String> allowedCollections;
 
     public InternetArchiveImporter(
             RestClient.Builder restClientBuilder,
@@ -58,7 +64,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int maxItems,
             int rowsPerPage
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, DEFAULT_USER_AGENT, 0L, "");
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, DEFAULT_USER_AGENT, 0L, "", "", false, "", "", "");
     }
 
     public InternetArchiveImporter(
@@ -69,7 +75,22 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             int rowsPerPage,
             String userAgent
     ) {
-        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, userAgent, 0L, "");
+        this(restClientBuilder, enabled, baseUrl, maxItems, 500, 10, rowsPerPage, userAgent, 0L, "", "", false, "", "", "");
+    }
+
+    public InternetArchiveImporter(
+            RestClient.Builder restClientBuilder,
+            boolean enabled,
+            String baseUrl,
+            int maxItems,
+            int maxTracks,
+            int maxTracksPerItem,
+            int rowsPerPage,
+            String userAgent,
+            long requestDelayMs,
+            String denylistRaw
+    ) {
+        this(restClientBuilder, enabled, baseUrl, maxItems, maxTracks, maxTracksPerItem, rowsPerPage, userAgent, requestDelayMs, denylistRaw, "", false, "", "", "");
     }
 
     @Autowired
@@ -83,7 +104,12 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             @Value("${openwave.ingestion.internet-archive.rows-per-page:50}") int rowsPerPage,
             @Value("${openwave.ingestion.internet-archive.user-agent:OpenWave/1.0 (+https://github.com/Lokesh-waran7/open-wave)}") String userAgent,
             @Value("${openwave.ingestion.internet-archive.request-delay-ms:100}") long requestDelayMs,
-            @Value("${openwave.ingestion.internet-archive.denylist:}") String denylistRaw
+            @Value("${openwave.ingestion.internet-archive.denylist:}") String denylistRaw,
+            @Value("${openwave.ingestion.internet-archive.denylist-prefixes:www.VintageSense.com}") String denylistPrefixesRaw,
+            @Value("${openwave.ingestion.internet-archive.allowlist-first:true}") boolean allowlistFirst,
+            @Value("${openwave.ingestion.internet-archive.allowed-identifiers:}") String allowedIdentifiersRaw,
+            @Value("${openwave.ingestion.internet-archive.allowed-uploaders:mtg-info@upf.edu}") String allowedUploadersRaw,
+            @Value("${openwave.ingestion.internet-archive.allowed-collections:librivoxaudio}") String allowedCollectionsRaw
     ) {
         String effectiveUserAgent = (userAgent == null || userAgent.isBlank()) ? DEFAULT_USER_AGENT : userAgent;
         this.restClient = restClientBuilder
@@ -97,7 +123,12 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         this.maxTracksPerItem = Math.max(1, maxTracksPerItem);
         this.rowsPerPage = Math.max(1, Math.min(rowsPerPage, 100));
         this.requestDelayMs = Math.max(0L, requestDelayMs);
-        this.denylist = parseDenylist(denylistRaw);
+        this.denylist = parseLowercaseSet(denylistRaw);
+        this.denylistPrefixes = parseLowercaseList(denylistPrefixesRaw);
+        this.allowlistFirst = allowlistFirst;
+        this.allowedIdentifiers = parseLowercaseSet(allowedIdentifiersRaw);
+        this.allowedUploaders = parseLowercaseSet(allowedUploadersRaw);
+        this.allowedCollections = parseLowercaseSet(allowedCollectionsRaw);
     }
 
     @Override
@@ -206,7 +237,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
 
                 for (JsonNode doc : docs) {
                     String identifier = firstText(doc.get("identifier"));
-                    if (identifier != null && !identifier.isBlank() && !denylist.contains(identifier.trim())) {
+                    if (identifier != null && !identifier.isBlank() && !isDenylisted(identifier)) {
                         String id = identifier.trim();
                         uniqueByIdentifier.putIfAbsent(id, new DiscoveryItem(
                                 id,
@@ -265,7 +296,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             return;
         }
 
-        if (denylist.contains(discovery.identifier())) {
+        if (isDenylisted(discovery.identifier())) {
             stats.recordRejection("denylisted_item");
             return;
         }
@@ -283,6 +314,13 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
 
         if (isTruthy(metadata.get("access-restricted-item"))) {
             stats.recordRejection("restricted_item");
+            return;
+        }
+
+        if (allowlistFirst && !isAllowlisted(discovery.identifier(), metadata)) {
+            log.info("Internet Archive item {} (uploader={}, collections={}) needs review — not on allowlist",
+                    discovery.identifier(), firstText(metadata.get("uploader")), joinText(metadata.get("collection")));
+            stats.recordRejection("needs_review");
             return;
         }
 
@@ -311,6 +349,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
         String itemSubj = joinText(metadata.get("subject"));
         String genre = resolveGenre(itemLang, itemSubj, discovery.language(), discovery.subject(), discovery.queryLabel());
         String language = resolveLanguage(itemLang, itemSubj, discovery.language(), discovery.subject(), itemTitle);
+        ContentType contentType = resolveContentType(metadata, itemTitle, itemSubj, genre);
         LocalDate releaseDate = parseDate(firstText(metadata.get("date")));
         String coverUrl = findRealCoverUrl(files, discovery.identifier());
 
@@ -382,6 +421,7 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
                     durationSec,
                     genre,
                     language,
+                    contentType,
                     streamUrl,
                     bitrate,
                     validatedLicense.get().licenseType(),
@@ -558,6 +598,83 @@ public class InternetArchiveImporter implements CatalogSourceImporter {
             return node.asBoolean();
         }
         return "true".equalsIgnoreCase(node.asText().trim()) || "1".equals(node.asText().trim());
+    }
+
+    private boolean isDenylisted(String identifier) {
+        if (identifier == null || identifier.isBlank()) return true;
+        String lower = identifier.trim().toLowerCase(Locale.ROOT);
+        if (denylist.contains(lower)) return true;
+        for (String prefix : denylistPrefixes) {
+            if (lower.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    private boolean isAllowlisted(String identifier, JsonNode metadata) {
+        if (identifier != null && allowedIdentifiers.contains(identifier.trim().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        String uploader = firstText(metadata.get("uploader"));
+        if (uploader != null && allowedUploaders.contains(uploader.trim().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        JsonNode collectionNode = metadata.get("collection");
+        if (collectionNode != null && !collectionNode.isMissingNode() && !collectionNode.isNull()) {
+            if (collectionNode.isArray()) {
+                for (JsonNode c : collectionNode) {
+                    String val = c.asText("");
+                    if (!val.isBlank() && allowedCollections.contains(val.trim().toLowerCase(Locale.ROOT))) {
+                        return true;
+                    }
+                }
+            } else {
+                String val = collectionNode.asText("");
+                if (!val.isBlank() && allowedCollections.contains(val.trim().toLowerCase(Locale.ROOT))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static ContentType resolveContentType(JsonNode metadata, String itemTitle, String itemSubj, String genre) {
+        String collections = joinText(metadata.get("collection"));
+        String combined = (Objects.toString(collections, "") + " "
+                + Objects.toString(itemTitle, "") + " "
+                + Objects.toString(itemSubj, "") + " "
+                + Objects.toString(genre, "")).toLowerCase(Locale.ROOT);
+        if (combined.contains("librivox")
+                || combined.contains("audiobook")
+                || combined.contains("audio_bookspoetry")
+                || combined.contains("sermon")
+                || combined.contains("lecture")
+                || combined.contains("bayan")
+                || combined.contains("discourse")
+                || combined.contains("spoken word")
+                || combined.contains("spoken_word")) {
+            return ContentType.SPOKEN_WORD;
+        }
+        return ContentType.MUSIC;
+    }
+
+    private static Set<String> parseLowercaseSet(String raw) {
+        if (raw == null || raw.isBlank()) return Set.of();
+        Set<String> set = new LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) set.add(trimmed);
+        }
+        return Set.copyOf(set);
+    }
+
+    private static List<String> parseLowercaseList(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<String> list = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) list.add(trimmed);
+        }
+        return List.copyOf(list);
     }
 
     private static String firstText(JsonNode node) {
