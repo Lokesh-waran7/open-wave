@@ -14,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { formatDuration } from '@music/utils';
-import { usePlayerStore } from '@music/player';
+import { useJamStore, usePlayerStore } from '@music/player';
 import { LicenseBadge } from './LicenseBadge';
 
 export interface FullPlayerProps {
@@ -46,8 +46,12 @@ export function FullPlayer({ open, onClose, onSelectArtist }: FullPlayerProps) {
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const setQueueAndPlay = usePlayerStore((s) => s.setQueueAndPlay);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
+  const jamState = useJamStore((s) => s.jamState);
+  const participantId = useJamStore((s) => s.participantId);
 
   if (!open || !currentTrack) return null;
+
+  const jamLocked = Boolean(jamState && participantId !== jamState.hostId && jamState.controlMode !== 'EVERYONE');
 
   const total = durationSec > 0 ? durationSec : currentTrack.durationSec;
   const isPlaying = status === 'playing' || status === 'loading';
@@ -154,25 +158,28 @@ export function FullPlayer({ open, onClose, onSelectArtist }: FullPlayerProps) {
             </button>
             <button
               type="button"
+              disabled={jamLocked}
               onClick={previous}
               aria-label="Previous track"
-              className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="rounded-full p-2.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
             >
               <SkipBack className="h-6 w-6" />
             </button>
             <button
               type="button"
+              disabled={jamLocked}
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow hover:bg-emerald-600"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isPlaying ? <Pause className="h-7 w-7" /> : <Play className="h-7 w-7" />}
             </button>
             <button
               type="button"
+              disabled={jamLocked}
               onClick={() => next(false)}
               aria-label="Next track"
-              className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="rounded-full p-2.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
             >
               <SkipForward className="h-6 w-6" />
             </button>

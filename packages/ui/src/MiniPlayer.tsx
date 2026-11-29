@@ -1,6 +1,6 @@
 import { ChevronUp, Music, Pause, Play, SkipForward } from 'lucide-react';
 import { formatDuration } from '@music/utils';
-import { usePlayerStore } from '@music/player';
+import { useJamStore, usePlayerStore } from '@music/player';
 import { LicenseBadge } from './LicenseBadge';
 
 export interface MiniPlayerProps {
@@ -15,8 +15,12 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
   const lastError = usePlayerStore((s) => s.lastError);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const next = usePlayerStore((s) => s.next);
+  const jamState = useJamStore((s) => s.jamState);
+  const participantId = useJamStore((s) => s.participantId);
 
   if (!currentTrack) return null;
+
+  const jamLocked = Boolean(jamState && participantId !== jamState.hostId && jamState.controlMode !== 'EVERYONE');
 
   const total = durationSec > 0 ? durationSec : currentTrack.durationSec;
   const progressPct = total > 0 ? Math.min(100, (positionSec / total) * 100) : 0;
@@ -77,17 +81,19 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
           </span>
           <button
             type="button"
+            disabled={jamLocked}
             onClick={togglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500 text-white hover:bg-emerald-600"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500 text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
           </button>
           <button
             type="button"
+            disabled={jamLocked}
             onClick={() => next(false)}
             aria-label="Next track"
-            className="rounded-full p-2 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="rounded-full p-2 text-slate-700 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <SkipForward className="h-5 w-5" />
           </button>

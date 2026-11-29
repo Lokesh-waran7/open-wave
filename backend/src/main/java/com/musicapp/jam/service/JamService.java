@@ -36,6 +36,7 @@ public class JamService {
     public static final int MAX_QUEUE_SIZE = 200;
     public static final int MAX_SUGGESTIONS = 50;
     public static final Duration DEFAULT_INACTIVITY_TIMEOUT = Duration.ofHours(2);
+    public static final Duration DEFAULT_REJOIN_BLOCK_DURATION = Duration.ofMinutes(5);
     private static final long SCHEDULED_START_LEAD_MS = 400L;
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final int CODE_LENGTH = 6;
@@ -200,6 +201,14 @@ public class JamService {
             }
             if (identity.participantId().equals(room.hostId)) {
                 cancelHostGraceTimer(code);
+            }
+            Instant now = Instant.now();
+            Instant blockedUntil = room.rejoinBlockedUntil.get(identity.participantId());
+            if (blockedUntil == null && identity.isGuest()) {
+                blockedUntil = room.rejoinBlockedUntil.get("guestName:" + identity.displayName().toLowerCase(Locale.ROOT));
+            }
+            if (blockedUntil != null && now.isBefore(blockedUntil)) {
+                throw new UnauthorizedException("You were removed from this Jam and cannot rejoin yet");
             }
             if (!room.participants.containsKey(identity.participantId()) && room.participants.size() >= MAX_PARTICIPANTS) {
                 throw new IllegalArgumentException("Jam is full (max " + MAX_PARTICIPANTS + " participants)");
@@ -718,6 +727,11 @@ public class JamService {
             if (removed == null) {
                 return room.toStateDto();
             }
+            Instant blockUntil = Instant.now().plus(DEFAULT_REJOIN_BLOCK_DURATION);
+            room.rejoinBlockedUntil.put(targetParticipantId, blockUntil);
+            if (removed.isGuest()) {
+                room.rejoinBlockedUntil.put("guestName:" + removed.displayName().toLowerCase(Locale.ROOT), blockUntil);
+            }
             markParticipantLeft(removed.dbRowId());
             room.version += 1;
             room.lastActivityAt = Instant.now();
@@ -977,6 +991,7 @@ public class JamService {
         long serverTimeMs = System.currentTimeMillis();
         JamControlMode controlMode = JamControlMode.HOST_ONLY;
         final LinkedHashMap<String, RoomParticipant> participants = new LinkedHashMap<>();
+        final Map<String, Instant> rejoinBlockedUntil = new ConcurrentHashMap<>();
         boolean ended = false;
         Instant lastActivityAt = Instant.now();
 
