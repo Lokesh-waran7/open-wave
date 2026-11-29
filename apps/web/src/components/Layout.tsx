@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Home, Library, LogIn, LogOut, Moon, Radio, Search, Settings, Sun } from 'lucide-react';
 import { FullPlayer, MiniPlayer } from '@music/ui';
@@ -6,7 +6,12 @@ import { useAuthStore } from '@music/api-client';
 import { useJamStore, usePlayerStore } from '@music/player';
 import type { PlayerStateSyncDto } from '@music/utils';
 import { apiClient } from '../api';
+import { SPOTIFY_BETA_ENABLED } from '../config/spotify';
 import type { ThemeMode } from '../theme';
+
+const SpotifyPlayerBar = SPOTIFY_BETA_ENABLED
+  ? lazy(() => import('../spotify/SpotifyPlayerBar').then((m) => ({ default: m.SpotifyPlayerBar })))
+  : null;
 
 interface LayoutProps {
   theme: ThemeMode;
@@ -252,6 +257,11 @@ export function Layout({
       </main>
 
       <MiniPlayer onExpand={() => setFullPlayerOpen(true)} />
+      {SpotifyPlayerBar && (
+        <Suspense fallback={null}>
+          <SpotifyPlayerBar />
+        </Suspense>
+      )}
 
       {/* Mobile Bottom Tab Bar */}
       <nav

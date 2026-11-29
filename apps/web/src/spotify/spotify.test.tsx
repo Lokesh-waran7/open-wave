@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useJamStore, usePlayerStore } from '@music/player';
 import { generateCodeChallenge, generateCodeVerifier } from './pkce';
 import { SpotifyApiError, searchSpotifyTracks } from './spotifyClient';
-import { useSpotifyStore } from './spotifyStore';
+import { SPOTIFY_PLAYBACK_SCOPES, useSpotifyStore } from './spotifyStore';
+import { resetSpotifyPlayerForTest, useSpotifyPlayerStore } from './spotifyPlayerStore';
 import { SpotifySettingsSection } from './SpotifySettingsSection';
 import { SpotifySearchSection } from './SpotifySearchSection';
+import { SpotifyPlayerBar } from './SpotifyPlayerBar';
 import { PrivacyPage } from '../pages/LegalPages';
 
 describe('Spotify PKCE and client (Part 1)', () => {
@@ -127,7 +130,7 @@ describe('Spotify PKCE and client (Part 1)', () => {
 
     expect(screen.getByText('Spotify (private beta)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
-    expect(screen.getByText(/OAuth access tokens are kept strictly in browser memory only/i)).toBeInTheDocument();
+    expect(screen.getByText(/OAuth access tokens and Spotify metadata stay strictly in browser memory only/i)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText('Carnatic Fusion')).toBeInTheDocument();
@@ -208,5 +211,240 @@ describe('Spotify PKCE and client (Part 1)', () => {
       expect(screen.getByText('Why This Kolaveri Di')).toBeInTheDocument();
     });
     expect(screen.getByText('From Spotify')).toBeInTheDocument();
+  });
+});
+
+describe('Spotify Web Playback SDK (Part 2)', () => {
+  beforeEach(() => {
+    resetSpotifyPlayerForTest();
+    useSpotifyStore.getState().disconnect();
+    useJamStore.setState({ jamState: null });
+    usePlayerStore.setState({
+      mode: 'solo',
+      currentTrack: null,
+      status: 'idle',
+      queue: [],
+      currentIndex: -1,
+    });
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    resetSpotifyPlayerForTest();
+    delete window.Spotify;
+    vi.unstubAllGlobals();
+  });
+
+  function setupMockSdk() {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const pauseSpy = vi.fn().mockResolvedValue(undefined);
+    const togglePlaySpy = vi.fn().mockResolvedValue(undefined);
+    const seekSpy = vi.fn().mockResolvedValue(undefined);
+    const nextSpy = vi.fn().mockResolvedValue(undefined);
+    const prevSpy = vi.fn().mockResolvedValue(undefined);
+
+    Object.defineProperty(navigator, 'requestMediaKeySystemAccess', {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    class MockSpotifyPlayer {
+      connect = vi.fn().mockImplementation(async () => {
+        listeners.get('ready')?.({ device_id: 'dev-openwave-1' });
+        return true;
+      });
+      disconnect = vi.fn();
+      addListener = vi.fn((event: string, cb: (payload: unknown) => void) => {
+        listeners.set(event, cb);
+        return true;
+      });
+      pause = pauseSpy;
+      togglePlay = togglePlaySpy;
+      seek = seekSpy;
+      nextTrack = nextSpy;
+      previousTrack = prevSpy;
+    }
+
+    window.Spotify = { Player: MockSpotifyPlayer as unknown as NonNullable<Window['Spotify']>['Player'] };
+    return { listeners, pauseSpy, togglePlaySpy, seekSpy };
+  }
+
+  it('plays track on OpenWave (beta) device, pauses OpenWave, and pauses Spotify when OpenWave or Jam starts', async () => {
+    const { pauseSpy } = setupMockSdk();
+
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/v1/search')) {
+        return new Response(
+          JSON.stringify({
+            tracks: {
+              items: [
+                {
+                  id: 'sp-play-1',
+                  name: 'Vaseegara',
+                  duration_ms: 290000,
+                  artists: [{ name: 'Bombay Jayashri' }],
+                  album: { name: 'Minnale', images: [{ url: 'https://i.scdn.co/image/m.jpg' }] },
+                  external_urls: { spotify: 'https://open.spotify.com/track/sp-play-1' },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/v1/me/player/play')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // OpenWave currently playing
+    usePlayerStore.setState({
+      currentTrack: {
+        id: 'ow-1',
+        title: 'OpenWave Track',
+        artistId: 'a1',
+        artistName: 'OW Artist',
+        albumId: null,
+        albumTitle: null,
+        coverUrl: null,
+        durationSec: 180,
+        genre: 'Tamil',
+        streamUrl: 'https://example.com/ow.mp3',
+        bitrate: 192,
+        licenseType: 'CC BY',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+        source: 'JAMENDO',
+        externalId: 'j1',
+        downloadAllowed: true,
+      },
+      status: 'playing',
+    });
+
+    useSpotifyStore.setState({
+      accessToken: 'tok-premium',
+      expiresAtMs: Date.now() + 3600_000,
+      grantedScopes: [...SPOTIFY_PLAYBACK_SCOPES],
+      isPremium: true,
+      status: 'connected',
+    });
+
+    render(
+      <MemoryRouter>
+        <SpotifySearchSection query="vaseegara" />
+        <SpotifyPlayerBar />
+      </MemoryRouter>,
+    );
+
+    const playBtn = await screen.findByRole('button', { name: 'Play Vaseegara on Spotify' });
+    fireEvent.click(playBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/v1/me/player/play?device_id=dev-openwave-1'),
+        expect.objectContaining({ method: 'PUT' }),
+      );
+    });
+
+    // OpenWave paused, SpotifyPlayerBar visible
+    expect(usePlayerStore.getState().status).toBe('paused');
+    expect(screen.getByRole('region', { name: 'Spotify player' })).toBeInTheDocument();
+
+    // Starting OpenWave pauses Spotify
+    act(() => {
+      usePlayerStore.getState().play();
+    });
+    await waitFor(() => {
+      expect(pauseSpy).toHaveBeenCalled();
+    });
+
+    // Resume Spotify, then enter a Jam -> pauses Spotify and shows private notice
+    act(() => {
+      useSpotifyPlayerStore.setState({ isPlaying: true });
+      useJamStore.setState({
+        jamState: {
+          jamId: 'j1',
+          code: 'JAM123',
+          version: 1,
+          trackId: null,
+          currentTrack: null,
+          queue: [],
+          status: 'PAUSED',
+          positionMs: 0,
+          serverTimeMs: Date.now(),
+          hostId: 'h1',
+          controlMode: 'EVERYONE',
+          participants: [],
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(useSpotifyPlayerStore.getState().isPlaying).toBe(false);
+    });
+    expect(screen.getAllByText('Spotify playback is private and not shared in Jams').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('falls back to Open in Spotify when non-Premium or missing playback scopes', async () => {
+    setupMockSdk();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            tracks: {
+              items: [
+                {
+                  id: 'sp-free-1',
+                  name: 'Free Tier Track',
+                  duration_ms: 200000,
+                  artists: [{ name: 'Artist' }],
+                  album: { name: 'Album', images: [] },
+                  external_urls: { spotify: 'https://open.spotify.com/track/sp-free-1' },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    // Case 1: missing playback scopes
+    useSpotifyStore.setState({
+      accessToken: 'tok-no-scopes',
+      expiresAtMs: Date.now() + 3600_000,
+      grantedScopes: [],
+      isPremium: null,
+      status: 'connected',
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <SpotifySearchSection query="free" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Reconnect Spotify to enable playback')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Play Free Tier Track/i })).toBeNull();
+
+    // Case 2: non-Premium
+    act(() => {
+      useSpotifyStore.setState({
+        grantedScopes: [...SPOTIFY_PLAYBACK_SCOPES],
+        isPremium: false,
+      });
+    });
+    rerender(
+      <MemoryRouter>
+        <SpotifySearchSection query="free" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Spotify Premium is required for in-page playback/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Play Free Tier Track/i })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open Free Tier Track in Spotify' })).toBeInTheDocument();
   });
 });
