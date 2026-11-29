@@ -104,7 +104,7 @@ test('guest can search/play, and user can register, login, and create a playlist
     });
   });
 
-  await page.route('**/api/v1/playlists', async (route) => {
+  await page.route('**/api/v1/playlists*', async (route) => {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as { name: string };
       const created = {
